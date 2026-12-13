@@ -12,17 +12,25 @@ make install   # once: npm ci
 make start     # start (or restart) the server in the background
 ```
 
-`make help` lists the rest: `stop`, `restart`, `status`, `logs`, `open` and
-`test`. Set `PORT` for a different port (e.g. `make start PORT=9000`). If you
-prefer npm directly, `npm ci` and `npm start` run the server in the
+`make help` lists the rest: `lan`, `stop`, `restart`, `status`, `logs`, `open`
+and `test`. Set `PORT` for a different port (e.g. `make start PORT=9000`). If
+you prefer npm directly, `npm ci` and `npm start` run the server in the
 foreground.
 
 Open <http://localhost:8000/>. Visit once while the server is running and wait
 for **Ready for offline use** before going offline. A service worker caches the app
 and PDF reader; a browser that supports installation can also install it as an
-app. Service workers require HTTPS or localhost. To use it on a separate
-phone or tablet, serve it over HTTPS and include the installed
-`node_modules/pdfjs-dist` assets; localhost on a phone is the phone itself.
+app.
+
+## Use it from a phone or tablet
+
+`make lan` starts the server for your whole network and prints an
+`http://<your-ip>:8000/` address to open on any device on the same Wi-Fi.
+Everything works there while connected — each device keeps its own library.
+Two caveats: anyone on your network can reach the app, and service workers
+require HTTPS or localhost, so installing it as an app or using it offline on
+another device needs HTTPS in front (the Mac running `make start` keeps full
+offline support).
 
 ## Download a song
 

@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { createServer } from "node:http";
-import { tmpdir } from "node:os";
+import { networkInterfaces, tmpdir } from "node:os";
 import { extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -190,7 +190,15 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const sibling = fileURLToPath(new URL("../ultimateguitar-tab-to-pdf/.venv/bin/ugpdf", import.meta.url));
   const ugpdf = process.env.UGPDF || (existsSync(sibling) ? sibling : "ugpdf");
   createSongbookServer({ ugpdf }).listen(port, host, () => {
-    console.log(`Songbook Screen: http://${host === "127.0.0.1" ? "localhost" : host}:${port}/`);
+    const local = host === "127.0.0.1" || host === "0.0.0.0" || host === "::" ? "localhost" : host;
+    console.log(`Songbook Screen: http://${local}:${port}/`);
+    if (host === "0.0.0.0" || host === "::") {
+      for (const interfaces of Object.values(networkInterfaces())) {
+        for (const info of interfaces || []) {
+          if (info.family === "IPv4" && !info.internal) console.log(`On your network: http://${info.address}:${port}/`);
+        }
+      }
+    }
     console.log(`Using ugpdf: ${ugpdf}`);
   });
 }
