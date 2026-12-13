@@ -319,7 +319,12 @@ if (typeof document !== "undefined") {
     frame = requestAnimationFrame(animate);
   }
 
-  function resetScroll() { pause(); view.scrollTop = 0; view.scrollLeft = 0; }
+  // Reset only rewinds; whether scrolling is running stays the user's choice.
+  function resetScroll() {
+    view.scrollTop = 0;
+    view.scrollLeft = 0;
+    scrollValue = 0;
+  }
 
   function renderLibrary() {
     const list = $("library-list");
