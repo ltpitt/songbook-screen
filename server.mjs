@@ -29,7 +29,7 @@ export function parseUgpdfLine(line) {
   if (match) return { type: "progress", step: "selected", title: match[1] };
   match = line.match(/Type:\s*(.+?)\s+Rating:\s*★?([\d.]+)\s+Votes:\s*(\S+)/);
   if (match) return { type: "progress", step: "details", kind: match[1], rating: match[2], votes: match[3] };
-  if (/Generating PDF/.test(line)) return { type: "progress", step: "generate" };
+  if (/Generating PDF|Fetching text/.test(line)) return { type: "progress", step: "generate" };
   return null;
 }
 
@@ -64,11 +64,15 @@ export function createSongbookServer({ root = fileURLToPath(new URL(".", import.
   root = resolve(root);
   let busy = false;
   let available = null;
+  let textMode = false;
 
   async function ugpdfAvailable() {
     if (available === null) {
-      const result = await run(ugpdf, ["--version"], { timeout: 15_000 });
+      const result = await run(ugpdf, ["--help"], { timeout: 15_000 });
       available = result.code === 0;
+      // ugpdf 1.1+ can fetch the tab as plain text, which is faster and keeps
+      // the original chord alignment; older versions only produce a PDF.
+      textMode = available && /--format/.test(result.output);
     }
     return available;
   }
@@ -103,9 +107,11 @@ export function createSongbookServer({ root = fileURLToPath(new URL(".", import.
     const send = event => { if (!abort.signal.aborted) res.write(`${JSON.stringify(event)}\n`); };
     let directory;
     try {
+      await ugpdfAvailable();
+      const useText = textMode;
       directory = await mkdtemp(join(tmpdir(), "songbook-"));
-      const file = join(directory, "song.pdf");
-      const args = ["-o", file, ...(request.type ? ["-t", request.type] : []), "--", request.query];
+      const file = join(directory, useText ? "song.txt" : "song.pdf");
+      const args = ["-o", file, ...(useText ? ["--format", "text"] : []), ...(request.type ? ["-t", request.type] : []), "--", request.query];
       for (let attempt = 1; ; attempt++) {
         let title = "";
         const result = await run(ugpdf, args, {
@@ -122,12 +128,13 @@ export function createSongbookServer({ root = fileURLToPath(new URL(".", import.
           return send({ type: "error", error: "ugpdf is not installed or not on PATH." });
         }
         if (result.code === 0) {
+          if (useText) return send({ type: "done", title: title || request.query, text: await readFile(file, "utf8") });
           const pdf = await readFile(file);
           return send({ type: "done", title: title || request.query, pdf: pdf.toString("base64") });
         }
         const error = ugpdfError(result.output);
-        // Ultimate Guitar intermittently fails to open its print page; a fresh attempt usually works.
-        const retryable = /^(PDF generation|Search) failed/.test(error);
+        // Ultimate Guitar intermittently blocks a request; a fresh attempt usually works.
+        const retryable = /^(PDF generation|Search|Text fetch) failed/.test(error);
         if (attempt >= attempts || !retryable) {
           const message = retryable
             ? `Ultimate Guitar didn't respond after ${attempt} ${attempt === 1 ? "try" : "tries"}. Wait a minute, then try again. (${error})`

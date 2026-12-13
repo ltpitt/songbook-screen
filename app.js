@@ -379,7 +379,7 @@ if (typeof document !== "undefined") {
     } else if (event.step === "details") {
       const item = document.querySelector('.progress-steps [data-step="selected"]');
       item.textContent += ` · ${event.kind} · ★${event.rating} · ${event.votes} votes`;
-    } else if (event.step === "generate") progressStep("generate", "Creating the PDF");
+    } else if (event.step === "generate") progressStep("generate", "Getting the song");
     else if (event.step === "retry") {
       $("progress-note").textContent = `Ultimate Guitar didn't respond, so the download is trying again (attempt ${event.attempt} of ${event.attempts}).`;
       $("progress-title").textContent = `Downloading "${query}"`;
@@ -432,7 +432,7 @@ if (typeof document !== "undefined") {
       const seconds = Math.floor((Date.now() - started) / 1000);
       $("progress-time").textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
     }, 1000);
-    ["Searching Ultimate Guitar", "Choosing the best version", "Creating the PDF", "Reading chords and lyrics"]
+    ["Searching Ultimate Guitar", "Choosing the best version", "Getting the song", "Preparing chords and lyrics"]
       .forEach((text, i) => { document.querySelectorAll(".progress-steps li")[i].textContent = text; });
     progressStep("search");
     setDownloading(true);
@@ -454,9 +454,10 @@ if (typeof document !== "undefined") {
         else if (item.type === "done") result = item;
       });
       if (!result) throw new Error("The server stopped before the download finished.");
-      progressStep("read", "Reading chords and lyrics");
-      const bytes = Uint8Array.from(atob(result.pdf), char => char.charCodeAt(0));
-      const song = await readPdf(new File([bytes], `${result.title}.pdf`, { type: "application/pdf" }));
+      progressStep("read", "Preparing chords and lyrics");
+      const song = typeof result.text === "string"
+        ? { title: result.title, content: result.text.replace(/\n+$/, "") }
+        : await readPdf(new File([Uint8Array.from(atob(result.pdf), char => char.charCodeAt(0))], `${result.title}.pdf`, { type: "application/pdf" }));
       if (request !== fileRequest) return;
       if (!openSong(song)) { progressFinish("done", "Download kept aside", "The current unsaved text was kept."); return; }
       const note = keepDownload();

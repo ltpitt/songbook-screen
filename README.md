@@ -35,13 +35,15 @@ When the app is served by `npm start` and
 Add song screen shows a **Download from Ultimate Guitar** box. Type a search
 such as `wonderwall oasis`, optionally pick a tab type, and choose
 **Download**. The
-server runs `ugpdf`, and the resulting PDF opens in the reader and is saved to
+server runs `ugpdf`, which fetches the song as plain text (with ugpdf 1.1+;
+older versions produce a PDF that the app converts back to text). The song
+opens in the reader and is saved to
 your library, so it's there next time without downloading again (your library
 lives in the browser's storage on this device, also offline). A progress panel
 shows each step as it happens: searching,
-the tab that was picked, creating the PDF, and reading it. You can cancel at any
-point. Downloads take 15–60 seconds. When Ultimate Guitar doesn't respond, the
-server retries on its own, up to three attempts in total.
+the tab that was picked, and getting the song. You can cancel at any
+point. Downloads take about 10–20 seconds. When Ultimate Guitar doesn't
+respond, the server retries on its own, up to three attempts in total.
 
 If `ugpdf` is not on `PATH`, point the server at it:
 
