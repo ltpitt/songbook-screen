@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chooseLayout, splitColumns, scrollPosition, parseSongFile, wrapSong, wrapChordPair, wrapLine, expandTabs, isTabLine } from "./app.js";
+import { chooseLayout, splitColumns, scrollPosition, parseSongFile, wrapSong, wrapChordPair, wrapLine, expandTabs, isTabLine, buildBackup, parseBackup } from "./app.js";
 
 test("fitting chooses the largest readable size and keeps columns in reading order", () => {
   const lines = ["A", "", "  B", "C", "D", "E"];
@@ -80,4 +80,29 @@ test("short songs pass through wrapSong unchanged apart from tab expansion", () 
   assert.deepEqual(wrapSong(["C\tG", "la la"], 40), ["C   G", "la la"]);
   assert.equal(expandTabs("ab\tc"), "ab  c");
   assert.deepEqual(wrapLine("word " + "x".repeat(30), 10), ["word", "x".repeat(10), "x".repeat(10), "x".repeat(10)]);
+});
+
+test("library backup round-trips every byte of titles and contents", () => {
+  const songs = [
+    { id: "a", title: " Weird\ttitle · ♯ ", content: "  C\tG\r\nla  la \n\n[Verse]\ne|--3--|\n" },
+    { id: "b", title: "", content: "émoji 🎸 and trailing spaces   " },
+  ];
+  const backup = buildBackup(songs, { minFont: 18, speed: "45" });
+  assert.equal(backup.format, "songbook-screen/backup/v1");
+  const parsed = parseBackup(JSON.stringify(backup));
+  assert.deepEqual(parsed.songs, songs.map(({ title, content }) => ({ title, content })));
+  assert.deepEqual(parsed.settings, { minFont: "18", speed: "45" });
+});
+
+test("restore rejects invalid files and import redirects backups to Restore", () => {
+  for (const bad of [
+    "{", "null", "[]", '{"songs":[]}',
+    '{"format":"songbook-screen/backup/v2","songs":[]}',
+    '{"format":"songbook-screen/backup/v1","songs":{}}',
+    '{"format":"songbook-screen/backup/v1","songs":[{"title":1,"content":""}]}',
+  ]) assert.throws(() => parseBackup(bad));
+  // out-of-range settings are dropped, songs still restore
+  assert.deepEqual(parseBackup('{"format":"songbook-screen/backup/v1","songs":[],"settings":{"minFont":"99","speed":"-2"}}'),
+    { songs: [], settings: {} });
+  assert.throws(() => parseSongFile("b.json", '{"format":"songbook-screen/backup/v1","songs":[]}'), /Restore backup/);
 });

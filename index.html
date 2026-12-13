@@ -18,6 +18,15 @@
         <button id="fullscreen-toggle" class="button secondary" type="button" hidden aria-label="Full screen"><span aria-hidden="true">⛶</span><span class="label">Full screen</span></button>
         <button id="edit-current" class="button secondary" type="button" hidden aria-label="Edit song"><span aria-hidden="true">✎</span><span class="label">Edit song</span></button>
         <button id="back-library" class="button secondary" type="button" hidden aria-label="Back to library"><span aria-hidden="true">‹</span><span class="label">Library</span></button>
+        <div class="menu-wrap">
+          <button id="menu-button" class="button secondary" type="button" aria-haspopup="true" aria-expanded="false" aria-label="More options"><span aria-hidden="true">⋯</span><span id="menu-dot" class="menu-dot" hidden aria-hidden="true"></span></button>
+          <div id="app-menu" class="app-menu" role="menu" aria-label="Library options" hidden>
+            <button id="backup-button" class="menu-item" type="button" role="menuitem">⤓ Back up library…</button>
+            <button id="restore-button" class="menu-item" type="button" role="menuitem">⤒ Restore backup…</button>
+            <p id="backup-status" class="menu-note">Last backed up: never</p>
+          </div>
+        </div>
+        <input id="restore-input" class="visually-hidden" type="file" accept=".json,application/json">
       </div>
     </header>
 

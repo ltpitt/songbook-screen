@@ -87,9 +87,14 @@ columns, graphics and reading order may need manual correction. PDFs containing
 only images need OCR first; if a page has no extractable text the app warns you
 to check the original.
 
-The draft, settings, and up to 30 saved songs are stored in the browser on this
-device. They are not synced or backed up, and clearing browser data can remove
-them. Imported files are not uploaded or cached by the app.
+The draft, settings, and your saved songs are stored in the browser on this
+device. They are not synced, and clearing browser data can remove them — so
+use the **⋯ menu** on the library screen to **back up** everything to a single
+JSON file (`songbook-screen/backup/v1`, titles and text preserved exactly) and
+**restore** it on any device or browser. Restoring merges: it adds songs,
+skips exact duplicates, and never deletes anything. The menu reminds you when
+a backup is overdue, and the app asks the browser to protect its storage from
+eviction. Imported files are not uploaded or cached by the app.
 
 JSON imports use this format:
 

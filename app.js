@@ -1,4 +1,5 @@
 const FORMAT = "songbook-screen/v1";
+const BACKUP_FORMAT = "songbook-screen/backup/v1";
 const STORAGE_KEY = "songbook-screen/v1";
 const LINE_HEIGHT = 1.35;
 
@@ -132,12 +133,42 @@ export function parseSongFile(name, text) {
   if (!/\.json$/i.test(name)) throw new Error("Choose a .txt, .json, or .pdf file.");
   let data;
   try { data = JSON.parse(text); } catch { throw new Error("This JSON file is not valid JSON."); }
-  if (!data || typeof data !== "object" || Array.isArray(data) ||
-      Object.keys(data).sort().join(",") !== "content,format,title" ||
+  if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error('JSON must contain only "format", "title", and "content", with format "songbook-screen/v1" and text values.');
+  if (data.format === BACKUP_FORMAT) throw new Error('This is a full library backup. Use "Restore backup" on the library screen instead.');
+  if (Object.keys(data).sort().join(",") !== "content,format,title" ||
       data.format !== FORMAT || typeof data.title !== "string" || typeof data.content !== "string") {
     throw new Error('JSON must contain only "format", "title", and "content", with format "songbook-screen/v1" and text values.');
   }
   return { title: data.title, content: data.content };
+}
+
+export function buildBackup(songs, settings) {
+  return {
+    format: BACKUP_FORMAT,
+    exported: new Date().toISOString(),
+    songs: songs.map(({ title, content }) => ({ title, content })),
+    settings: { minFont: String(settings.minFont), speed: String(settings.speed) },
+  };
+}
+
+export function parseBackup(text) {
+  let data;
+  try { data = JSON.parse(text); } catch { throw new Error("This backup file is not valid JSON."); }
+  if (!data || typeof data !== "object" || Array.isArray(data) || data.format !== BACKUP_FORMAT || !Array.isArray(data.songs)) {
+    throw new Error("This is not a Songbook Screen backup file.");
+  }
+  const songs = data.songs.map(song => {
+    if (!song || typeof song !== "object" || typeof song.title !== "string" || typeof song.content !== "string") {
+      throw new Error("This backup file contains an invalid song entry.");
+    }
+    return { title: song.title, content: song.content };
+  });
+  const settings = {};
+  if (data.settings && typeof data.settings === "object") {
+    if (Number(data.settings.minFont) >= 12 && Number(data.settings.minFont) <= 28) settings.minFont = String(data.settings.minFont);
+    if (Number(data.settings.speed) >= 5 && Number(data.settings.speed) <= 120) settings.speed = String(data.settings.speed);
+  }
+  return { songs, settings };
 }
 
 if (typeof document !== "undefined") {
@@ -145,7 +176,9 @@ if (typeof document !== "undefined") {
   const title = $("song-title"), content = $("song-content"), view = $("reading-view"), display = $("song-display");
   const minFont = $("min-font"), speed = $("scroll-speed");
   let songs = [], currentId = null, playing = false, frame = 0, lastTime = null, scrollValue = 0, messageTimer = 0;
-  let renderFrame = 0, fileRequest = 0, viewMode = "home";
+  let renderFrame = 0, fileRequest = 0, viewMode = "home", backedUp = 0;
+
+  const newId = () => globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
   function setView(mode) {
     viewMode = mode;
@@ -155,6 +188,8 @@ if (typeof document !== "undefined") {
     $("back-library").hidden = mode === "home";
     $("edit-current").hidden = mode !== "reader";
     $("fullscreen-toggle").hidden = mode !== "reader" || !document.documentElement.requestFullscreen;
+    $("menu-button").hidden = mode !== "home";
+    closeMenu();
     if (mode !== "reader") {
       pause();
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -196,7 +231,7 @@ if (typeof document !== "undefined") {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify({
         songs, draft: { id: currentId, title: title.value, content: content.value },
-        minFont: minFont.value, speed: speed.value
+        minFont: minFont.value, speed: speed.value, backedUp
       }));
       return true;
     } catch {
@@ -218,6 +253,7 @@ if (typeof document !== "undefined") {
       }
       if (Number(saved.minFont) >= 12 && Number(saved.minFont) <= 28) minFont.value = saved.minFont;
       if (Number(saved.speed) >= 5 && Number(saved.speed) <= 120) speed.value = saved.speed;
+      if (Number(saved.backedUp) > 0) backedUp = Number(saved.backedUp);
     } catch {
       notify("Your saved data could not be read. New changes may not be retained.", true);
     }
@@ -301,6 +337,7 @@ if (typeof document !== "undefined") {
       });
       item.append(load, remove); list.append(item);
     }
+    updateBackupStatus();
   }
 
   function measuredWidths(lines, fontSize) {
@@ -410,8 +447,7 @@ if (typeof document !== "undefined") {
     const existing = songs.find(song => song.id === currentId);
     if (existing) { existing.title = title.value; existing.content = content.value; }
     else {
-      if (songs.length >= 30) { notify("Your library is full. Remove a song before saving another.", true); return; }
-      currentId = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      currentId = newId();
       songs.unshift({ id: currentId, title: title.value, content: content.value });
     }
     if (persist()) notify("Saved to your library.");
@@ -524,8 +560,7 @@ if (typeof document !== "undefined") {
   function keepDownload() {
     const existing = songs.find(song => song.title === title.value && song.content === content.value);
     if (existing) { currentId = existing.id; persist(); return "It was already in your library."; }
-    if (songs.length >= 30) return "Your library is full, so it wasn't saved. Remove a song, then use Save to library.";
-    currentId = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    currentId = newId();
     songs.unshift({ id: currentId, title: title.value, content: content.value });
     return persist() ? "Saved to your library." : "It couldn't be saved automatically; storage may be full.";
   }
@@ -606,6 +641,61 @@ if (typeof document !== "undefined") {
       $("download-status").textContent = "Download is unavailable: the server can't find ugpdf. Install ugpdf (github.com/ltpitt/ultimateguitar-tab-to-pdf) and restart the server, or set UGPDF to its path.";
     }
   }).catch(() => {});
+  function closeMenu() {
+    $("app-menu").hidden = true;
+    $("menu-button").setAttribute("aria-expanded", "false");
+  }
+
+  function updateBackupStatus() {
+    const days = backedUp ? Math.floor((Date.now() - backedUp) / 86_400_000) : null;
+    $("backup-status").textContent = backedUp
+      ? `Last backed up ${days === 0 ? "today" : days === 1 ? "yesterday" : `${days} days ago`}`
+      : "Last backed up: never";
+    $("menu-dot").hidden = !(songs.length && (!backedUp || days > 30));
+  }
+
+  $("menu-button").addEventListener("click", () => {
+    const menu = $("app-menu");
+    menu.hidden = !menu.hidden;
+    $("menu-button").setAttribute("aria-expanded", String(!menu.hidden));
+  });
+  document.addEventListener("pointerdown", event => {
+    if (!$("app-menu").hidden && !event.target.closest(".menu-wrap")) closeMenu();
+  });
+  $("backup-button").addEventListener("click", () => {
+    closeMenu();
+    const backup = buildBackup(songs, { minFont: minFont.value, speed: speed.value });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" }));
+    link.download = `songbook-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    backedUp = Date.now();
+    persist();
+    updateBackupStatus();
+    notify(`Backup of ${songs.length} ${songs.length === 1 ? "song" : "songs"} downloaded. Keep the file somewhere safe.`);
+  });
+  $("restore-button").addEventListener("click", () => { closeMenu(); $("restore-input").click(); });
+  $("restore-input").addEventListener("change", async event => {
+    const file = event.target.files[0];
+    event.target.value = "";
+    if (!file) return;
+    try {
+      const { songs: incoming, settings } = parseBackup(await file.text());
+      let added = 0, skipped = 0;
+      for (const song of incoming) {
+        if (songs.some(entry => entry.title === song.title && entry.content === song.content)) { skipped++; continue; }
+        songs.push({ id: newId(), title: song.title, content: song.content });
+        added++;
+      }
+      if (settings.minFont) minFont.value = settings.minFont;
+      if (settings.speed) speed.value = settings.speed;
+      persist(); renderLibrary(); scheduleRender();
+      notify(`Restored ${added} ${added === 1 ? "song" : "songs"}${skipped ? ` (${skipped} already in your library)` : ""}.`);
+    } catch (error) {
+      notify(error.message || "Could not restore this backup.", true);
+    }
+  });
   $("add-song").addEventListener("click", () => {
     location.hash = "#/add";
     requestAnimationFrame(() => ($("download-form").hidden ? title : $("download-query")).focus());
@@ -659,6 +749,7 @@ if (typeof document !== "undefined") {
   document.addEventListener("keydown", event => {
     if (event.defaultPrevented || event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
     if (event.key === "Escape") {
+      if (!$("app-menu").hidden) { event.preventDefault(); closeMenu(); return; }
       // One Escape leaves full screen (even where the browser doesn't do it
       // natively); the next one leaves the reader.
       if (document.fullscreenElement) { event.preventDefault(); document.exitFullscreen().catch(() => {}); }
@@ -676,6 +767,8 @@ if (typeof document !== "undefined") {
   // Re-measure once the bundled song font arrives, so widths match what is shown.
   if (document.fonts?.ready) document.fonts.ready.then(scheduleRender);
   restore(); renderLibrary(); route();
+  // Ask the browser to protect this origin's storage from eviction.
+  navigator.storage?.persist?.().catch(() => {});
   if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
     const status = $("offline-status");
     const failOffline = () => {
