@@ -74,6 +74,7 @@ if (typeof document !== "undefined") {
       pause();
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     }
+    document.body.classList.remove("topbar-hidden");
     document.title = mode === "reader" ? `${title.value || "Untitled song"} – Songbook Screen`
       : mode === "add" ? "Add a song – Songbook Screen" : "Songbook Screen";
     scheduleRender();
@@ -530,6 +531,15 @@ if (typeof document !== "undefined") {
   }
   ["pointermove", "pointerdown", "keydown"].forEach(type => document.addEventListener(type, wakeControls, { passive: true }));
   $("fullscreen-exit").addEventListener("click", () => document.exitFullscreen().catch(() => {}));
+  // Topbar recedes while reading down the song and returns on scroll-up.
+  let lastViewScroll = 0;
+  view.addEventListener("scroll", () => {
+    if (viewMode !== "reader") return;
+    const top = view.scrollTop;
+    if (top > lastViewScroll + 4 && top > 60) document.body.classList.add("topbar-hidden");
+    else if (top < lastViewScroll - 4 || top <= 60) document.body.classList.remove("topbar-hidden");
+    lastViewScroll = top;
+  }, { passive: true });
   let fullscreenExitTime = 0;
   document.addEventListener("fullscreenchange", () => {
     if (!document.fullscreenElement) fullscreenExitTime = Date.now();
