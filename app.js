@@ -151,7 +151,8 @@ if (typeof document !== "undefined") {
     playing = false;
     cancelAnimationFrame(frame);
     lastTime = null;
-    $("scroll-toggle").innerHTML = '<span aria-hidden="true">▶</span> Start scrolling';
+    $("scroll-toggle").innerHTML = '<span aria-hidden="true">▶</span><span class="label">Start scrolling</span>';
+    $("scroll-toggle").setAttribute("aria-label", "Start scrolling");
   }
 
   function animate(time) {
@@ -174,7 +175,8 @@ if (typeof document !== "undefined") {
     playing = true;
     lastTime = null;
     scrollValue = view.scrollTop;
-    $("scroll-toggle").innerHTML = '<span aria-hidden="true">Ⅱ</span> Pause scrolling';
+    $("scroll-toggle").innerHTML = '<span aria-hidden="true">Ⅱ</span><span class="label">Pause scrolling</span>';
+    $("scroll-toggle").setAttribute("aria-label", "Pause scrolling");
     frame = requestAnimationFrame(animate);
   }
 
@@ -255,6 +257,9 @@ if (typeof document !== "undefined") {
   }
 
   function render() {
+    // Re-layout must survive mid-song: keep the scroll position and playback.
+    const wasPlaying = playing;
+    const previousTop = view.scrollTop, previousLeft = view.scrollLeft;
     pause();
     $("reading-title").textContent = (title.value || "Untitled song").toLocaleUpperCase();
     $("font-output").textContent = `${minFont.value} px`;
@@ -298,6 +303,10 @@ if (typeof document !== "undefined") {
     $("reading-detail").textContent = layout ? `${layout.columns} ${layout.columns === 1 ? "COLUMN" : "COLUMNS"}` : "SCROLL AT YOUR PACE";
     $("scroll-toggle").disabled = !verticalScroll;
     $("scroll-reset").disabled = !verticalScroll && !horizontalScroll;
+    view.scrollTop = previousTop;
+    view.scrollLeft = previousLeft;
+    scrollValue = view.scrollTop;
+    if (wasPlaying && verticalScroll && view.scrollTop < view.scrollHeight - view.clientHeight - 1) toggleScroll();
     updateSpeedOutput();
   }
 
@@ -532,13 +541,21 @@ if (typeof document !== "undefined") {
   ["pointermove", "pointerdown", "keydown"].forEach(type => document.addEventListener(type, wakeControls, { passive: true }));
   $("fullscreen-exit").addEventListener("click", () => document.exitFullscreen().catch(() => {}));
   // Topbar recedes while reading down the song and returns on scroll-up.
-  let lastViewScroll = 0;
+  let scrollAnchor = 0;
   view.addEventListener("scroll", () => {
     if (viewMode !== "reader") return;
     const top = view.scrollTop;
-    if (top > lastViewScroll + 4 && top > 60) document.body.classList.add("topbar-hidden");
-    else if (top < lastViewScroll - 4 || top <= 60) document.body.classList.remove("topbar-hidden");
-    lastViewScroll = top;
+    const nearEnd = top > view.scrollHeight - view.clientHeight - 80;
+    const hidden = document.body.classList.contains("topbar-hidden");
+    if (!hidden) {
+      if (top > scrollAnchor + 24 && top > 60) { document.body.classList.add("topbar-hidden"); scrollAnchor = top; }
+      else if (top < scrollAnchor) scrollAnchor = top;
+    } else if ((top < scrollAnchor - 24 && !nearEnd) || top <= 60) {
+      document.body.classList.remove("topbar-hidden");
+      scrollAnchor = top;
+    } else if (top > scrollAnchor) {
+      scrollAnchor = top;
+    }
   }, { passive: true });
   let fullscreenExitTime = 0;
   document.addEventListener("fullscreenchange", () => {
