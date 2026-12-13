@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chooseLayout, splitColumns, scrollPosition, parseSongFile, wrapSong, wrapChordPair, wrapLine, expandTabs, isTabLine, buildBackup, parseBackup, mergeBackup } from "./app.js";
+import { chooseLayout, splitColumns, scrollPosition, parseSongFile, wrapSong, wrapChordPair, wrapLine, expandTabs, isTabLine, buildBackup, parseBackup, mergeBackup, clickInterval, clickAccent, tapTempo } from "./app.js";
 
 test("fitting chooses the largest readable size and keeps columns in reading order", () => {
   const lines = ["A", "", "  B", "C", "D", "E"];
@@ -131,4 +131,28 @@ test("restore rejects setlists that point outside the backup", () => {
   for (const setlists of ['{}', '[{"name":1,"songs":[]}]', '[{"name":"a","songs":[1]}]', '[{"name":"a","songs":["0"]}]']) {
     assert.throws(() => parseBackup(`{"format":"songbook-screen/backup/v1","songs":[${song}],"setlists":${setlists}}`), /setlist/);
   }
+});
+
+test("song tempo and meter travel in backups; invalid values are dropped", () => {
+  const backup = buildBackup([{ id: "a", title: "A", content: "x", bpm: 74, meter: "6/8" }, { id: "b", title: "B", content: "y", bpm: 12.5, meter: "5/4" }], { minFont: 16 });
+  assert.deepEqual(backup.songs, [{ title: "A", content: "x", bpm: 74, meter: "6/8" }, { title: "B", content: "y" }]);
+  const parsed = parseBackup('{"format":"songbook-screen/backup/v1","songs":[{"title":"A","content":"x","bpm":"120","meter":"3/4"},{"title":"B","content":"y","bpm":400,"meter":"toString"}]}');
+  assert.deepEqual(parsed.songs, [{ title: "A", content: "x", bpm: 120, meter: "3/4" }, { title: "B", content: "y" }]);
+  assert.deepEqual(mergeBackup({ songs: [], setlists: [] }, parsed, () => "id").songs[0], { id: "id", title: "A", content: "x", bpm: 120, meter: "3/4" });
+});
+
+test("metronome clicks: 6/8 counts dotted quarters as three eighths, accents mark the bar", () => {
+  assert.equal(clickInterval(120, "4/4"), 0.5);
+  assert.equal(clickInterval(60, "6/8"), 1 / 3);
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map(click => clickAccent("6/8", click)), [2, 0, 0, 1, 0, 0]);
+  assert.deepEqual([0, 1, 2, 3].map(click => clickAccent("4/4", click)), [2, 0, 0, 0]);
+});
+
+test("tap tempo averages recent taps and starts over after a pause", () => {
+  assert.equal(tapTempo([1000]), null);
+  assert.equal(tapTempo([0, 500, 1000, 1500]), 120);
+  assert.equal(tapTempo([0, 400, 5000, 6000, 7000]), 60);
+  assert.equal(tapTempo([0, 5000]), null);
+  assert.equal(tapTempo([0, 50]), 300);
+  assert.equal(tapTempo(Array.from({ length: 20 }, (_, i) => i < 12 ? i * 1000 : 11000 + (i - 11) * 500)), 120);
 });

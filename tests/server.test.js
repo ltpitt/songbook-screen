@@ -3,7 +3,7 @@ import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { createSongbookServer, parseUgpdfLine } from "../server.mjs";
+import { bpmQuery, createSongbookServer, parseSongBpm, parseUgpdfLine } from "../server.mjs";
 
 let directory, server, base, pdfServer, pdfBase;
 
@@ -107,4 +107,48 @@ test("status reports ugpdf and static files exclude dotfiles", async () => {
 
 test("ugpdf progress parsing drops the official badge", () => {
   assert.deepEqual(parseUgpdfLine("✓ Selected: A – B (official)"), { type: "progress", step: "selected", title: "A – B" });
+});
+
+const songBpmHtml = `<a class="x" href="/@the-beatles/hey-jude"> <div><p class="a"> The Beatles </p> <p class="b"> Hey Jude </p></div>
+  <div><span class="t">Key</span> <span>F</span></div> <div><span class="t">BPM</span> <span class="v"> 74 </span></div> </a>
+  <a href="/@guns-n-roses/knockin"><p>Guns N&#39; Roses</p><p>Knockin&#39; On Heaven&#39;s Door</p><span>BPM</span> <span>132</span></a>
+  <a href="/about">BPM <span>1</span></a>`;
+
+test("SongBPM results are parsed from the search page and titles are cleaned for searching", () => {
+  assert.deepEqual(parseSongBpm(songBpmHtml), [
+    { source: "SongBPM", artist: "The Beatles", title: "Hey Jude", bpm: 74 },
+    { source: "SongBPM", artist: "Guns N' Roses", title: "Knockin' On Heaven's Door", bpm: 132 },
+  ]);
+  assert.equal(bpmQuery("Oasis – Wonderwall (ver 3)"), "Oasis Wonderwall");
+});
+
+test("BPM lookup merges both sources, skips unknown tempos and survives a failing source", async () => {
+  const calls = [];
+  const fakeFetch = async (url, options = {}) => {
+    calls.push([url, options.body]);
+    if (url.startsWith("https://songbpm.com")) return new Response(songBpmHtml);
+    if (url.includes("/search?")) return Response.json({ data: [{ id: 1 }, { id: 2 }] });
+    if (url.endsWith("/track/1")) return Response.json({ title: "Hey Jude", artist: { name: "The Beatles" }, bpm: 147.66 });
+    return Response.json({ title: "Unknown", artist: { name: "X" }, bpm: 0 });
+  };
+  const bpmServer = createSongbookServer({ root: directory, fetch: fakeFetch });
+  await new Promise(resolve => bpmServer.listen(0, "127.0.0.1", resolve));
+  const url = `http://127.0.0.1:${bpmServer.address().port}/api/bpm`;
+  try {
+    const data = await (await fetch(`${url}?q=${encodeURIComponent("Hey Jude (ver 2)")}`)).json();
+    assert.equal(data.query, "Hey Jude");
+    assert.deepEqual(data.results.map(result => [result.source, result.bpm]), [["SongBPM", 74], ["SongBPM", 132], ["Deezer", 148]]);
+    assert.equal(calls[0][1], "query=Hey+Jude");
+    assert.equal((await fetch(url)).status, 400);
+  } finally { bpmServer.close(); }
+
+  const broken = createSongbookServer({ root: directory, fetch: async url => {
+    if (url.startsWith("https://songbpm.com")) throw new Error("offline");
+    return Response.json({ data: [] });
+  } });
+  await new Promise(resolve => broken.listen(0, "127.0.0.1", resolve));
+  try {
+    const data = await (await fetch(`http://127.0.0.1:${broken.address().port}/api/bpm?q=x`)).json();
+    assert.deepEqual(data.results, []);
+  } finally { broken.close(); }
 });

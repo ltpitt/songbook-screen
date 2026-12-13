@@ -33,6 +33,27 @@ export function parseUgpdfLine(line) {
   return null;
 }
 
+// Song titles from downloads look like "Oasis – Wonderwall (ver 3)"; search engines want just the words.
+export function bpmQuery(title) {
+  return String(title || "").replace(/\((?:ver(?:sion)?\s*\d+|official|acoustic|live)\)/gi, " ")
+    .replace(/[–—-]/g, " ").replace(/\s+/g, " ").trim().slice(0, 120);
+}
+
+const decodeEntities = text => text.replace(/&(amp|quot|#39|apos|lt|gt);/g, (_, name) =>
+  ({ amp: "&", quot: '"', "#39": "'", apos: "'", lt: "<", gt: ">" })[name]);
+const plain = html => decodeEntities(html.replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim();
+
+// songbpm.com search results: each is a link holding artist, title, key, duration and BPM.
+export function parseSongBpm(html) {
+  const results = [];
+  for (const [, block] of html.matchAll(/<a[^>]+href="\/@[^"]+"[^>]*>([\s\S]*?)<\/a>/g)) {
+    const texts = [...block.matchAll(/<p[^>]*>([\s\S]*?)<\/p>/g)].map(match => plain(match[1]));
+    const bpm = Number(block.match(/>\s*BPM\s*<\/span>\s*<span[^>]*>\s*(\d+(?:\.\d+)?)\s*</)?.[1]);
+    if (texts.length >= 2 && bpm > 0) results.push({ source: "SongBPM", artist: texts[0], title: texts[1], bpm: Math.round(bpm) });
+  }
+  return results;
+}
+
 export function ugpdfError(output) {
   return output.split(/\r?\n/).map(line => line.match(/✗\s*(.+)$/)).filter(Boolean).pop()?.[1].trim() || "";
 }
@@ -60,7 +81,7 @@ function run(command, args, { timeout, signal, onLine = () => {} }) {
   });
 }
 
-export function createSongbookServer({ root = fileURLToPath(new URL(".", import.meta.url)), ugpdf = "ugpdf", timeout = 180_000, attempts = 3 } = {}) {
+export function createSongbookServer({ root = fileURLToPath(new URL(".", import.meta.url)), ugpdf = "ugpdf", timeout = 180_000, attempts = 3, fetch: fetchImpl = globalThis.fetch } = {}) {
   root = resolve(root);
   let busy = false;
   let available = null;
@@ -152,6 +173,41 @@ export function createSongbookServer({ root = fileURLToPath(new URL(".", import.
     }
   }
 
+  // Asks free, keyless sources for a tempo. Results are suggestions the user
+  // picks from: online tempos are sometimes doubled or halved.
+  async function findBpm(query) {
+    const get = (url, options = {}) => fetchImpl(url, { ...options, signal: AbortSignal.timeout(8000),
+      headers: { "User-Agent": "Mozilla/5.0 (songbook-screen)", ...options.headers } });
+    const songBpm = async () => {
+      const response = await get("https://songbpm.com/searches", {
+        method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ query }).toString(),
+      });
+      return response.ok ? parseSongBpm(await response.text()).slice(0, 4) : [];
+    };
+    const deezer = async () => {
+      const response = await get(`https://api.deezer.com/search?limit=3&q=${encodeURIComponent(query)}`);
+      const tracks = response.ok ? (await response.json()).data || [] : [];
+      const details = await Promise.all(tracks.map(track =>
+        get(`https://api.deezer.com/track/${encodeURIComponent(track.id)}`).then(r => r.ok ? r.json() : null).catch(() => null)));
+      return details.filter(track => Number(track?.bpm) > 0).map(track =>
+        ({ source: "Deezer", artist: track.artist?.name || "", title: track.title || "", bpm: Math.round(track.bpm) }));
+    };
+    const settled = await Promise.allSettled([songBpm(), deezer()]);
+    const seen = new Set();
+    return settled.flatMap(result => result.status === "fulfilled" ? result.value : []).filter(result => {
+      const key = `${result.bpm}|${result.title.toLowerCase()}|${result.artist.toLowerCase()}`;
+      if (seen.has(key) || result.bpm < 30 || result.bpm > 300) return false;
+      seen.add(key);
+      return true;
+    }).slice(0, 6);
+  }
+
+  async function bpm(req, res) {
+    const query = bpmQuery(new URL(req.url, "http://localhost").searchParams.get("q"));
+    if (!query) return sendJson(res, 400, { error: "Give the song a title first." });
+    sendJson(res, 200, { query, results: await findBpm(query) });
+  }
+
   async function serveStatic(req, res) {
     const pathname = decodeURIComponent(new URL(req.url, "http://localhost").pathname);
     const file = resolve(root, `.${pathname === "/" ? "/index.html" : pathname}`);
@@ -174,6 +230,7 @@ export function createSongbookServer({ root = fileURLToPath(new URL(".", import.
       const { pathname } = new URL(req.url, "http://localhost");
       if (pathname === "/api/status" && req.method === "GET") return sendJson(res, 200, { ugpdf: await ugpdfAvailable() });
       if (pathname === "/api/download" && req.method === "POST") return await download(req, res);
+      if (pathname === "/api/bpm" && req.method === "GET") return await bpm(req, res);
       if (pathname.startsWith("/api/")) return sendJson(res, 404, { error: "Not found." });
       if (req.method !== "GET" && req.method !== "HEAD") return res.writeHead(405).end();
       await serveStatic(req, res);

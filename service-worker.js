@@ -1,5 +1,5 @@
 // Bump this version whenever deploying a changed shell or service worker.
-const CACHE_VERSION = 'v30';
+const CACHE_VERSION = 'v31';
 const SCOPE = new URL(self.registration.scope);
 const CACHE_PREFIX = `songbook-shell:${encodeURIComponent(SCOPE.href)}:`;
 const CACHE_NAME = `${CACHE_PREFIX}${CACHE_VERSION}`;

@@ -142,6 +142,40 @@ export function parseSongFile(name, text) {
   return { title: data.title, content: data.content };
 }
 
+// In 6/8 the tempo counts dotted quarters, each clicked as three eighths.
+export const METERS = { "4/4": { clicks: 4, perBeat: 1 }, "3/4": { clicks: 3, perBeat: 1 }, "6/8": { clicks: 6, perBeat: 3 } };
+export const isMeter = meter => typeof meter === "string" && Object.hasOwn(METERS, meter);
+export const isBpm = bpm => Number.isInteger(Number(bpm)) && Number(bpm) >= 30 && Number(bpm) <= 300;
+
+export function clickInterval(bpm, meter) {
+  return 60 / bpm / (isMeter(meter) ? METERS[meter].perBeat : 1);
+}
+
+// 2 = bar start, 1 = second pulse of a 6/8 bar, 0 = other clicks.
+export function clickAccent(meter, click) {
+  return click === 0 ? 2 : meter === "6/8" && click === 3 ? 1 : 0;
+}
+
+// Tempo from tap times (ms): the recent taps, where a pause of over 2 s starts over.
+export function tapTempo(times) {
+  let start = times.length - 1;
+  while (start > 0 && times[start] - times[start - 1] <= 2000 && times.length - start < 8) start--;
+  if (start > 0 && times[start] - times[start - 1] > 2000) start++;
+  const taps = times.slice(start);
+  if (taps.length < 2) return null;
+  const bpm = Math.round(60000 / ((taps.at(-1) - taps[0]) / (taps.length - 1)));
+  return Math.min(300, Math.max(30, bpm));
+}
+
+// The per-song settings that travel with a song: scroll time, tempo and meter.
+function songSettings(song) {
+  const settings = {};
+  if (Number(song.duration) >= 30 && Number(song.duration) <= 1200) settings.duration = Number(song.duration);
+  if (isBpm(song.bpm)) settings.bpm = Number(song.bpm);
+  if (isMeter(song.meter)) settings.meter = song.meter;
+  return settings;
+}
+
 // Setlists reference songs by their position in the backup's song list,
 // because song ids are local to each device.
 export function buildBackup(songs, settings, setlists = []) {
@@ -149,8 +183,7 @@ export function buildBackup(songs, settings, setlists = []) {
   return {
     format: BACKUP_FORMAT,
     exported: new Date().toISOString(),
-    songs: songs.map(({ title, content, duration }) =>
-      Number(duration) >= 30 && Number(duration) <= 1200 ? { title, content, duration: Number(duration) } : { title, content }),
+    songs: songs.map(song => ({ title: song.title, content: song.content, ...songSettings(song) })),
     setlists: setlists.map(set => ({ name: set.name, songs: set.songIds.filter(id => index.has(id)).map(id => index.get(id)) })),
     settings: { minFont: String(settings.minFont) },
   };
@@ -166,9 +199,7 @@ export function parseBackup(text) {
     if (!song || typeof song !== "object" || typeof song.title !== "string" || typeof song.content !== "string") {
       throw new Error("This backup file contains an invalid song entry.");
     }
-    const entry = { title: song.title, content: song.content };
-    if (Number(song.duration) >= 30 && Number(song.duration) <= 1200) entry.duration = Number(song.duration);
-    return entry;
+    return { title: song.title, content: song.content, ...songSettings(song) };
   });
   const settings = {};
   if (data.settings && typeof data.settings === "object") {
@@ -194,7 +225,7 @@ export function mergeBackup(library, backup, newId) {
     const existing = songs.find(entry => entry.title === song.title && entry.content === song.content);
     if (existing) { skippedSongs++; return existing.id; }
     const id = newId();
-    songs.push({ id, title: song.title, content: song.content, ...(song.duration ? { duration: song.duration } : {}) });
+    songs.push({ id, title: song.title, content: song.content, ...songSettings(song) });
     addedSongs++;
     return id;
   });
@@ -215,6 +246,8 @@ if (typeof document !== "undefined") {
   let renderFrame = 0, fileRequest = 0, viewMode = "home", backedUp = 0, duration = 180;
   // A setlist only references songs; currentSet is set while editing or playing one.
   let setlists = [], currentSet = null, homeTab = "songs";
+  // Tempo of the current song; null until the user sets one (100 is only shown).
+  let bpm = null, meter = "4/4", countIn = false;
 
   const newId = () => globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   const formatDuration = seconds => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
@@ -250,6 +283,8 @@ if (typeof document !== "undefined") {
     closeMenu();
     if (mode !== "reader") {
       pause();
+      stopMetronome();
+      closeMetronome();
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     }
     document.body.classList.remove("topbar-hidden");
@@ -266,6 +301,10 @@ if (typeof document !== "undefined") {
     pause();
     currentId = song.id; title.value = song.title; content.value = song.content;
     duration = Number(song.duration) >= 30 && Number(song.duration) <= 1200 ? Number(song.duration) : 180;
+    stopMetronome();
+    bpm = isBpm(song.bpm) ? Number(song.bpm) : null;
+    meter = isMeter(song.meter) ? song.meter : "4/4";
+    updateTempoControls(true);
     persist(); renderLibrary(); resetScroll();
     return true;
   }
@@ -327,8 +366,8 @@ if (typeof document !== "undefined") {
   function persist() {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify({
-        songs, setlists, draft: { id: currentId, title: title.value, content: content.value, duration },
-        minFont: minFont.value, backedUp
+        songs, setlists, draft: { id: currentId, title: title.value, content: content.value, duration, bpm, meter },
+        minFont: minFont.value, backedUp, countIn
       }));
       return true;
     } catch {
@@ -351,7 +390,12 @@ if (typeof document !== "undefined") {
         content.value = saved.draft.content;
         currentId = songs.some(song => song.id === saved.draft.id) ? saved.draft.id : null;
         if (Number(saved.draft.duration) >= 30 && Number(saved.draft.duration) <= 1200) duration = Number(saved.draft.duration);
+        // A saved song's own tempo wins over the draft copy.
+        const tempo = songs.find(song => song.id === currentId) || saved.draft;
+        if (isBpm(tempo.bpm)) bpm = Number(tempo.bpm);
+        if (isMeter(tempo.meter)) meter = tempo.meter;
       }
+      countIn = saved.countIn === true;
       if (Number(saved.minFont) >= 12 && Number(saved.minFont) <= 28) minFont.value = saved.minFont;
       if (Number(saved.backedUp) > 0) backedUp = Number(saved.backedUp);
     } catch {
@@ -390,8 +434,14 @@ if (typeof document !== "undefined") {
   }
 
   function toggleScroll() {
+    if (countingIn) { cancelCountIn(); return; }
     if (playing) { pause(); return; }
     if ($("scroll-toggle").disabled) return;
+    if (countIn) beginCountIn(); else startScroll();
+  }
+
+  function startScroll() {
+    if (playing || $("scroll-toggle").disabled) return;
     if (view.scrollTop >= view.scrollHeight - view.clientHeight - 1) view.scrollTop = 0;
     playing = true;
     lastTime = null;
@@ -660,7 +710,8 @@ if (typeof document !== "undefined") {
     view.scrollTop = previousTop;
     view.scrollLeft = previousLeft;
     scrollValue = view.scrollTop;
-    if (wasPlaying && verticalScroll && view.scrollTop < view.scrollHeight - view.clientHeight - 1) toggleScroll();
+    if (wasPlaying && verticalScroll && view.scrollTop < view.scrollHeight - view.clientHeight - 1) startScroll();
+    if (countingIn) showCountIn();
     updateDurationControl(verticalScroll);
   }
 
@@ -672,33 +723,35 @@ if (typeof document !== "undefined") {
   title.addEventListener("input", () => { persist(); scheduleRender(); });
   content.addEventListener("input", () => { persist(); scheduleRender(); });
   minFont.addEventListener("input", () => { persist(); scheduleRender(); });
-  function stepperHold(button, delta) {
+  // Press once to step, hold to repeat.
+  function stepperHold(button, step) {
     let delay = 0, repeat = 0;
     const stop = () => { clearTimeout(delay); clearInterval(repeat); };
     button.addEventListener("pointerdown", () => {
-      setDuration(duration + delta);
-      delay = setTimeout(() => { repeat = setInterval(() => setDuration(duration + delta), 110); }, 450);
+      step();
+      delay = setTimeout(() => { repeat = setInterval(step, 110); }, 450);
     });
     ["pointerup", "pointerleave", "pointercancel"].forEach(type => button.addEventListener(type, stop));
     // Keyboard activation arrives as a click with detail 0.
-    button.addEventListener("click", event => { if (event.detail === 0) setDuration(duration + delta); });
+    button.addEventListener("click", event => { if (event.detail === 0) step(); });
   }
-  stepperHold($("duration-down"), -15);
-  stepperHold($("duration-up"), 15);
+  stepperHold($("duration-down"), () => setDuration(duration - 15));
+  stepperHold($("duration-up"), () => setDuration(duration + 15));
   $("save-song").addEventListener("click", () => {
     if (!content.value.length) { notify("Add some song text before saving.", true); return; }
     const existing = songs.find(song => song.id === currentId);
     if (existing) { existing.title = title.value; existing.content = content.value; }
     else {
       currentId = newId();
-      songs.unshift({ id: currentId, title: title.value, content: content.value, duration });
+      songs.unshift({ id: currentId, title: title.value, content: content.value, duration, ...tempoFields() });
     }
     if (persist()) notify("Saved to your library.");
     renderLibrary();
   });
   $("new-song").addEventListener("click", () => {
     if (!mayReplace()) return;
-    currentId = null; title.value = ""; content.value = ""; duration = 180;
+    currentId = null; title.value = ""; content.value = ""; duration = 180; bpm = null; meter = "4/4";
+    updateTempoControls(true);
     persist(); renderLibrary(); resetScroll(); scheduleRender(); title.focus();
   });
   async function readPdf(file) {
@@ -714,7 +767,8 @@ if (typeof document !== "undefined") {
 
   function openSong(song) {
     if (!mayReplace()) return false;
-    currentId = null; title.value = song.title; content.value = song.content; duration = 180;
+    currentId = null; title.value = song.title; content.value = song.content; duration = 180; bpm = null; meter = "4/4";
+    stopMetronome(); updateTempoControls(true);
     const saved = persist();
     renderLibrary(); resetScroll(); scheduleRender();
     if (saved && song.warning) notify(song.warning, true);
@@ -804,7 +858,7 @@ if (typeof document !== "undefined") {
     const existing = songs.find(song => song.title === title.value && song.content === content.value);
     if (existing) { currentId = existing.id; persist(); return "It was already in your library."; }
     currentId = newId();
-    songs.unshift({ id: currentId, title: title.value, content: content.value, duration });
+    songs.unshift({ id: currentId, title: title.value, content: content.value, duration, ...tempoFields() });
     return persist() ? "Saved to your library." : "It couldn't be saved automatically; storage may be full.";
   }
 
@@ -878,12 +932,253 @@ if (typeof document !== "undefined") {
   fetch("api/status", { cache: "no-store" }).then(response => response.ok ? response.json() : null).then(data => {
     if (!data) return;
     $("download-form").hidden = false;
+    $("bpm-lookup").hidden = false;
     if (!data.ugpdf) {
       $("download-button").disabled = true;
       $("download-status").classList.add("download-warning");
       $("download-status").textContent = "Download is unavailable: the server can't find ugpdf. Install ugpdf (github.com/ltpitt/ultimateguitar-tab-to-pdf) and restart the server, or set UGPDF to its path.";
     }
   }).catch(() => {});
+
+  // Metronome: Web Audio clicks scheduled slightly ahead of time by a short
+  // timer, so the beat stays steady even when the page is busy.
+  let audio = null, metro = null, countingIn = false, pulseFrame = 0, taps = [];
+  const effectiveBpm = () => bpm ?? 100;
+  const tempoFields = () => ({ ...(bpm ? { bpm } : {}), ...(meter !== "4/4" ? { meter } : {}) });
+
+  function saveTempo() {
+    const song = songs.find(entry => entry.id === currentId);
+    if (song) {
+      if (bpm) song.bpm = bpm; else delete song.bpm;
+      if (meter !== "4/4") song.meter = meter; else delete song.meter;
+    }
+    persist();
+  }
+
+  function setBpm(value) {
+    if (!Number.isFinite(value)) return;
+    bpm = Math.min(300, Math.max(30, Math.round(value)));
+    saveTempo();
+    updateTempoControls();
+  }
+
+  function updateTempoControls(resetLookup = false) {
+    const shown = effectiveBpm();
+    $("metro-bpm").textContent = shown;
+    $("metro-button").setAttribute("aria-label", `Metronome, ${shown} BPM${metro ? ", playing" : ""}`);
+    $("metro-button").classList.toggle("is-unset", !bpm);
+    if (document.activeElement !== $("bpm-input")) $("bpm-input").value = shown;
+    document.querySelectorAll('input[name="meter"]').forEach(input => { input.checked = input.value === meter; });
+    $("count-in").checked = countIn;
+    const running = Boolean(metro) && !metro.countInOnly;
+    $("metro-start").textContent = running ? "■ Stop metronome" : "▶ Start metronome";
+    $("metro-button").classList.toggle("is-running", Boolean(metro));
+    const beats = $("metro-beats");
+    if (beats.childElementCount !== METERS[meter].clicks) {
+      beats.replaceChildren(...Array.from({ length: METERS[meter].clicks }, (_, i) =>
+        Object.assign(document.createElement("span"), { className: clickAccent(meter, i) ? "accent" : "" })));
+    }
+    if (resetLookup) { $("bpm-results").replaceChildren(); $("bpm-status").textContent = ""; }
+  }
+
+  function playClick(time, accent) {
+    const osc = audio.createOscillator(), gain = audio.createGain();
+    osc.frequency.value = [1000, 1400, 1900][accent];
+    gain.gain.setValueAtTime(0.0001, time);
+    gain.gain.exponentialRampToValueAtTime([0.35, 0.5, 0.8][accent], time + 0.002);
+    gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.05);
+    osc.connect(gain).connect(audio.destination);
+    osc.start(time);
+    osc.stop(time + 0.06);
+  }
+
+  function schedule() {
+    while (metro && metro.next < audio.currentTime + 0.12) {
+      if (metro.click === 0 && metro.countIn !== null) {
+        if (metro.countIn === 0) {
+          // The count-in bar is done: scrolling starts on this downbeat.
+          const at = metro.next;
+          metro.countIn = null;
+          metro.scrollTimer = setTimeout(() => { countingIn = false; startScroll(); if (metro?.countInOnly) stopMetronome(); },
+            Math.max(0, (at - audio.currentTime) * 1000));
+          if (metro.countInOnly) { clearInterval(metro.timer); return; }
+        } else metro.countIn--;
+      }
+      playClick(metro.next, clickAccent(meter, metro.click));
+      metro.pulses.push({ time: metro.next, click: metro.click, counting: metro.countIn !== null });
+      metro.next += clickInterval(effectiveBpm(), meter);
+      metro.click = (metro.click + 1) % METERS[meter].clicks;
+    }
+  }
+
+  // Lights the beat dots, the transport dot and the count-in number in time with the sound.
+  function showPulse() {
+    if (!metro) return;
+    const now = audio.currentTime;
+    while (metro.pulses.length > 1 && metro.pulses[1].time <= now) metro.pulses.shift();
+    const pulse = metro.pulses[0];
+    if (pulse && pulse.time <= now && pulse !== metro.shown) {
+      metro.shown = pulse;
+      [...$("metro-beats").children].forEach((dot, i) => dot.classList.toggle("on", i === pulse.click));
+      const button = $("metro-button");
+      button.classList.remove("beat", "downbeat");
+      void button.offsetWidth;
+      button.classList.add(pulse.click === 0 ? "downbeat" : "beat");
+      if (countingIn && pulse.counting) showCountIn(pulse.click);
+    }
+    pulseFrame = requestAnimationFrame(showPulse);
+  }
+
+  function startMetronome({ countInOnly = false } = {}) {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) { notify("Sound is not available in this browser.", true); return false; }
+    audio ||= new AudioContextClass();
+    // Browsers only allow sound after a user gesture, which is where this runs.
+    audio.resume?.().catch(() => {});
+    metro = { next: audio.currentTime + 0.06, click: 0, countIn: null, countInOnly, pulses: [], shown: null, scrollTimer: 0, timer: 0 };
+    metro.timer = setInterval(schedule, 25);
+    schedule();
+    cancelAnimationFrame(pulseFrame);
+    pulseFrame = requestAnimationFrame(showPulse);
+    wakeControls();
+    updateTempoControls();
+    return true;
+  }
+
+  function stopMetronome() {
+    if (countingIn) cancelCountIn();
+    if (!metro) return;
+    clearInterval(metro.timer);
+    clearTimeout(metro.scrollTimer);
+    metro = null;
+    cancelAnimationFrame(pulseFrame);
+    $("metro-button").classList.remove("beat", "downbeat");
+    [...$("metro-beats").children].forEach(dot => dot.classList.remove("on"));
+    updateTempoControls();
+    wakeControls();
+  }
+
+  function toggleMetronome() {
+    if (metro && !metro.countInOnly) stopMetronome();
+    else {
+      if (metro) {
+        // The count-in may already have stopped scheduling clicks.
+        metro.countInOnly = false;
+        clearInterval(metro.timer);
+        metro.timer = setInterval(schedule, 25);
+      } else startMetronome();
+      updateTempoControls();
+    }
+  }
+
+  // One bar of clicks, then scrolling starts on the next downbeat. With the
+  // metronome already running, the count-in rides on its beat and it keeps going.
+  function beginCountIn() {
+    if (!metro && !startMetronome({ countInOnly: true })) { startScroll(); return; }
+    // A bar already under way finishes first, then one full bar is counted.
+    metro.countIn = 1;
+    countingIn = true;
+    showCountIn();
+  }
+
+  function cancelCountIn() {
+    countingIn = false;
+    if (metro) {
+      clearTimeout(metro.scrollTimer);
+      metro.countIn = null;
+      if (metro.countInOnly) stopMetronome();
+    }
+    pause();
+  }
+
+  function showCountIn(click) {
+    const toggle = $("scroll-toggle");
+    toggle.innerHTML = `<span aria-hidden="true">${click === undefined ? "…" : click + 1}</span><span class="label">Counting in</span>`;
+    toggle.setAttribute("aria-label", "Cancel count-in");
+  }
+
+  function placeMetronome() {
+    const rect = $("metro-button").getBoundingClientRect();
+    const panel = $("metro-panel");
+    panel.style.setProperty("--metro-bottom", `${Math.max(8, innerHeight - rect.top + 8)}px`);
+    panel.style.setProperty("--metro-right", `${Math.max(8, innerWidth - rect.right)}px`);
+  }
+
+  function openMetronome() {
+    placeMetronome();
+    $("metro-panel").hidden = false;
+    $("metro-button").setAttribute("aria-expanded", "true");
+    wakeControls();
+    requestAnimationFrame(() => $("metro-start").focus({ preventScroll: true }));
+  }
+
+  function closeMetronome() {
+    $("metro-panel").hidden = true;
+    $("metro-button").setAttribute("aria-expanded", "false");
+    wakeControls();
+  }
+
+  $("metro-button").addEventListener("click", () => {
+    if ($("metro-panel").hidden) openMetronome(); else closeMetronome();
+  });
+  document.addEventListener("pointerdown", event => {
+    if (!$("metro-panel").hidden && !event.target.closest("#metro-panel, #metro-button")) closeMetronome();
+  });
+  window.addEventListener("resize", () => { if (!$("metro-panel").hidden) placeMetronome(); });
+  $("metro-start").addEventListener("click", toggleMetronome);
+  stepperHold($("bpm-down"), () => setBpm(effectiveBpm() - 1));
+  stepperHold($("bpm-up"), () => setBpm(effectiveBpm() + 1));
+  $("bpm-input").addEventListener("change", () => {
+    if ($("bpm-input").value !== "") setBpm(Number($("bpm-input").value));
+    $("bpm-input").value = effectiveBpm();
+  });
+  $("bpm-input").addEventListener("keydown", event => { if (event.key === "Enter") $("bpm-input").blur(); });
+  function tap() {
+    taps = [...taps, performance.now()].slice(-12);
+    const tapped = tapTempo(taps);
+    if (tapped) setBpm(tapped);
+    $("metro-tap").classList.remove("tapped");
+    void $("metro-tap").offsetWidth;
+    $("metro-tap").classList.add("tapped");
+  }
+  // Taps register on press, not release, so they land on the beat.
+  $("metro-tap").addEventListener("pointerdown", event => { event.preventDefault(); tap(); });
+  $("metro-tap").addEventListener("click", event => { if (event.detail === 0) tap(); });
+  document.querySelectorAll('input[name="meter"]').forEach(input => input.addEventListener("change", () => {
+    meter = input.value;
+    if (metro) metro.click = 0;
+    saveTempo();
+    updateTempoControls();
+  }));
+  $("count-in").addEventListener("change", () => { countIn = $("count-in").checked; persist(); });
+  $("bpm-find").addEventListener("click", async () => {
+    const status = $("bpm-status"), list = $("bpm-results");
+    if (!title.value.trim()) { status.textContent = "Give the song a title first."; return; }
+    $("bpm-find").disabled = true;
+    status.textContent = "Searching…";
+    list.replaceChildren();
+    try {
+      const response = await fetch(`api/bpm?q=${encodeURIComponent(title.value)}`, { cache: "no-store" });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "The search failed.");
+      if (!data.results.length) { status.textContent = "Nothing found. Tap along or type the BPM instead."; return; }
+      status.textContent = "Pick the closest match. Online tempos are sometimes doubled or halved: use ½ or ×2.";
+      for (const result of data.results) {
+        const name = [result.title, result.artist].filter(Boolean).join(" · ");
+        const { item } = listRow(name, () => setBpm(result.bpm), [
+          { text: "½", label: `Use ${Math.round(result.bpm / 2)} BPM`, onClick: () => setBpm(result.bpm / 2), disabled: result.bpm / 2 < 30, className: "bpm-scale" },
+          { text: "×2", label: `Use ${result.bpm * 2} BPM`, onClick: () => setBpm(result.bpm * 2), disabled: result.bpm * 2 > 300, className: "bpm-scale" },
+        ], `${result.bpm} BPM`);
+        item.title = `From ${result.source}`;
+        list.append(item);
+      }
+    } catch (error) {
+      status.textContent = error instanceof TypeError ? "Could not reach the server." : error.message;
+    } finally {
+      $("bpm-find").disabled = false;
+    }
+  });
+
   function closeMenu() {
     $("app-menu").hidden = true;
     $("menu-button").setAttribute("aria-expanded", "false");
@@ -972,7 +1267,7 @@ if (typeof document !== "undefined") {
   function wakeControls() {
     document.body.classList.remove("controls-idle");
     clearTimeout(idleTimer);
-    if (document.fullscreenElement) idleTimer = setTimeout(() => document.body.classList.add("controls-idle"), 3000);
+    if (document.fullscreenElement && !metro && $("metro-panel").hidden) idleTimer = setTimeout(() => document.body.classList.add("controls-idle"), 3000);
   }
   ["pointermove", "pointerdown", "keydown"].forEach(type => document.addEventListener(type, wakeControls, { passive: true }));
   $("fullscreen-exit").addEventListener("click", () => document.exitFullscreen().catch(() => {}));
@@ -1010,6 +1305,7 @@ if (typeof document !== "undefined") {
     if (event.defaultPrevented || event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
     if (event.key === "Escape") {
       if (!$("app-menu").hidden) { event.preventDefault(); closeMenu(); return; }
+      if (!$("metro-panel").hidden) { event.preventDefault(); closeMetronome(); $("metro-button").focus(); return; }
       // One Escape leaves full screen (even where the browser doesn't do it
       // natively); the next one leaves the reader.
       if (document.fullscreenElement) { event.preventDefault(); document.exitFullscreen().catch(() => {}); }
@@ -1023,17 +1319,18 @@ if (typeof document !== "undefined") {
       if (event.key === "ArrowRight" || event.key === "PageDown") { event.preventDefault(); stepSetlist(1); return; }
       if (event.key === "ArrowLeft" || event.key === "PageUp") { event.preventDefault(); stepSetlist(-1); return; }
     }
+    if (event.key.toLowerCase() === "m" && viewMode === "reader") { event.preventDefault(); toggleMetronome(); return; }
     if (event.target.closest("button")) return;
     if (event.code === "Space") { event.preventDefault(); toggleScroll(); }
     else if (event.key.toLowerCase() === "r") { event.preventDefault(); resetScroll(); }
   });
-  document.addEventListener("visibilitychange", () => { if (document.hidden) pause(); });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) { pause(); stopMetronome(); } });
   window.addEventListener("resize", scheduleRender);
   window.addEventListener("hashchange", route);
   if ("ResizeObserver" in window) new ResizeObserver(scheduleRender).observe(view);
   // Re-measure once the bundled song font arrives, so widths match what is shown.
   if (document.fonts?.ready) document.fonts.ready.then(scheduleRender);
-  restore(); renderLibrary(); route();
+  restore(); updateTempoControls(); renderLibrary(); route();
   // Ask the browser to protect this origin's storage from eviction.
   navigator.storage?.persist?.().catch(() => {});
   if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {

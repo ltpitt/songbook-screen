@@ -84,6 +84,22 @@ used offline.
    scrolls top to bottom in exactly that time, on any device at any text
    size, and each song remembers its own setting. With the reading
    area focused, Space starts or pauses scrolling and R resets it.
+5. Use the metronome button in the reading controls (it shows the song's
+   tempo) to open the metronome. Set the BPM with −/+ (hold to repeat),
+   type it, or tap **Tap** along with the song. Pick 4/4, 3/4 or 6/8 (in 6/8
+   the BPM counts dotted quarters, clicked as three eighths). The first beat
+   of each bar is accented, and a dot on the button flashes in time, so you
+   can follow it with the sound off. Each song remembers its tempo and time
+   signature. With **Count in one bar before scrolling** on, starting the
+   scroll first plays a bar of clicks and the play button counts the beats.
+   M starts or stops the metronome. It stops when you leave the song or
+   switch to another app.
+
+   When the app is served by `npm start`, **Find BPM online** looks the song
+   title up on [SongBPM](https://songbpm.com) and [Deezer](https://www.deezer.com),
+   two free sources that need no account. Pick the closest match; online
+   tempos are sometimes double or half the felt tempo, so each result has ½
+   and ×2 buttons. If nothing is found, tap along or type the BPM instead.
 
 ## Play a setlist
 
@@ -109,7 +125,7 @@ The draft, settings, and your saved songs are stored in the browser on this
 device. They are not synced, and clearing browser data can remove them — so
 use the **⋯ menu** on the library screen to **back up** everything to a single
 JSON file (`songbook-screen/backup/v1`, titles, text and per-song scroll
-durations preserved exactly, plus your setlists) and
+durations, tempos and time signatures preserved exactly, plus your setlists) and
 **restore** it on any device or browser. Restoring merges: it adds songs and
 setlists, reuses songs you already have, skips exact duplicates, and never
 deletes anything. The menu reminds you when

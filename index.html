@@ -118,8 +118,24 @@
         <div class="transport" aria-label="Reading controls">
           <div class="transport-controls"><button id="scroll-toggle" class="button dark" type="button" disabled aria-label="Start scrolling"><span aria-hidden="true">▶</span><span class="label">Start scrolling</span></button><button id="scroll-reset" class="button secondary" type="button" disabled aria-label="Reset">↺ <span class="label">Reset</span></button><button id="fullscreen-exit" class="button secondary" type="button" aria-label="Exit full screen"><span aria-hidden="true">⛶</span><span class="label">Exit</span></button></div>
           <div id="setlist-nav" class="setlist-nav" role="group" aria-label="Setlist" hidden><button id="setlist-prev" class="button secondary" type="button" aria-label="Previous song">‹</button><p id="setlist-position" class="setlist-position" aria-live="polite"></p><button id="setlist-next" class="button secondary" type="button" aria-label="Next song">›</button></div>
+          <button id="metro-button" class="button secondary metro-button" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="metro-panel" aria-label="Metronome, 100 BPM"><span class="metro-dot" aria-hidden="true"></span><span id="metro-bpm">100</span><span class="label">BPM</span></button>
           <div class="speed-control"><label id="duration-label"><span class="label">Scroll the song in</span></label><div class="duration-stepper" role="group" aria-labelledby="duration-label"><button id="duration-down" class="button secondary" type="button" aria-label="Less time (faster)">−</button><output id="duration-value" aria-live="off">3:00</output><button id="duration-up" class="button secondary" type="button" aria-label="More time (slower)">+</button></div></div>
-          <p class="keyboard-hint">Space to play / pause <span>·</span> R to reset<span id="setlist-hint" hidden> <span>·</span> ← → songs</span></p>
+          <p class="keyboard-hint">Space to play / pause <span>·</span> R to reset <span>·</span> M metronome<span id="setlist-hint" hidden> <span>·</span> ← → songs</span></p>
+        </div>
+        <div id="metro-panel" class="metro-panel" role="dialog" aria-labelledby="metro-heading" hidden>
+          <div class="metro-head"><strong id="metro-heading">Metronome</strong><div id="metro-beats" class="metro-beats" aria-hidden="true"></div></div>
+          <div class="metro-tempo">
+            <div class="duration-stepper metro-stepper" role="group" aria-label="Tempo"><button id="bpm-down" class="button secondary" type="button" aria-label="Slower">−</button><label class="metro-bpm-field"><input id="bpm-input" type="number" inputmode="numeric" min="30" max="300" step="1" value="100" aria-label="Beats per minute"><span aria-hidden="true">BPM</span></label><button id="bpm-up" class="button secondary" type="button" aria-label="Faster">+</button></div>
+            <button id="metro-tap" class="button secondary" type="button" aria-label="Tap the tempo">Tap</button>
+          </div>
+          <fieldset class="type-toggle metro-meter"><legend class="visually-hidden">Time signature</legend><label><input type="radio" name="meter" value="4/4" checked><span>4/4</span></label><label><input type="radio" name="meter" value="3/4"><span>3/4</span></label><label><input type="radio" name="meter" value="6/8"><span>6/8</span></label></fieldset>
+          <label class="metro-check"><input id="count-in" type="checkbox"><span>Count in one bar before scrolling</span></label>
+          <button id="metro-start" class="button dark metro-start" type="button">▶ Start metronome</button>
+          <div id="bpm-lookup" class="bpm-lookup" hidden>
+            <button id="bpm-find" class="button secondary" type="button">Find BPM online</button>
+            <p id="bpm-status" class="muted small" role="status"></p>
+            <ul id="bpm-results" class="library-list bpm-results"></ul>
+          </div>
         </div>
       </section>
     </main>
