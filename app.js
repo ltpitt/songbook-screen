@@ -69,7 +69,11 @@ if (typeof document !== "undefined") {
     document.body.classList.toggle("view-reader", mode === "reader");
     $("back-library").hidden = mode === "home";
     $("edit-current").hidden = mode !== "reader";
-    if (mode !== "reader") pause();
+    $("fullscreen-toggle").hidden = mode !== "reader" || !document.documentElement.requestFullscreen;
+    if (mode !== "reader") {
+      pause();
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    }
     scheduleRender();
   }
 
@@ -494,12 +498,30 @@ if (typeof document !== "undefined") {
   });
   $("back-library").addEventListener("click", () => setView("home"));
   $("edit-current").addEventListener("click", () => setView("add"));
+  $("fullscreen-toggle").addEventListener("click", () => {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    else document.documentElement.requestFullscreen().catch(() => notify("Full screen is not available here.", true));
+  });
+  let fullscreenExitTime = 0;
+  document.addEventListener("fullscreenchange", () => {
+    if (!document.fullscreenElement) fullscreenExitTime = Date.now();
+    $("fullscreen-toggle").innerHTML = document.fullscreenElement
+      ? '<span aria-hidden="true">⛶</span> Exit full screen'
+      : '<span aria-hidden="true">⛶</span> Full screen';
+    scheduleRender();
+  });
   $("library-search").addEventListener("input", renderLibrary);
   $("scroll-toggle").addEventListener("click", toggleScroll);
   $("scroll-reset").addEventListener("click", resetScroll);
   document.addEventListener("keydown", event => {
     if (event.defaultPrevented || event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
-    if (event.key === "Escape") { if (viewMode !== "home") { event.preventDefault(); setView("home"); } return; }
+    if (event.key === "Escape") {
+      // One Escape leaves full screen (even where the browser doesn't do it
+      // natively); the next one leaves the reader.
+      if (document.fullscreenElement) { event.preventDefault(); document.exitFullscreen().catch(() => {}); }
+      else if (viewMode !== "home" && Date.now() - fullscreenExitTime > 500) { event.preventDefault(); setView("home"); }
+      return;
+    }
     if (event.target.closest("input, textarea, select, button, [contenteditable='true']")) return;
     if (event.code === "Space") { event.preventDefault(); toggleScroll(); }
     else if (event.key.toLowerCase() === "r") { event.preventDefault(); resetScroll(); }
