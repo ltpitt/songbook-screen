@@ -60,7 +60,18 @@ if (typeof document !== "undefined") {
   const title = $("song-title"), content = $("song-content"), view = $("reading-view"), display = $("song-display");
   const minFont = $("min-font"), speed = $("scroll-speed");
   let songs = [], currentId = null, playing = false, frame = 0, lastTime = null, scrollValue = 0, messageTimer = 0;
-  let renderFrame = 0, fileRequest = 0;
+  let renderFrame = 0, fileRequest = 0, viewMode = "home";
+
+  function setView(mode) {
+    viewMode = mode;
+    document.body.classList.toggle("view-home", mode === "home");
+    document.body.classList.toggle("view-add", mode === "add");
+    document.body.classList.toggle("view-reader", mode === "reader");
+    $("back-library").hidden = mode === "home";
+    $("edit-current").hidden = mode !== "reader";
+    if (mode !== "reader") pause();
+    scheduleRender();
+  }
 
   function notify(text, error = false) {
     const message = $("message");
@@ -147,18 +158,26 @@ if (typeof document !== "undefined") {
     const list = $("library-list");
     list.replaceChildren();
     $("library-count").textContent = songs.length;
-    $("library-empty").hidden = songs.length > 0;
-    for (const song of songs) {
+    const filter = $("library-search").value.trim().toLocaleLowerCase();
+    const visible = songs.filter(song => (song.title || "Untitled song").toLocaleLowerCase().includes(filter));
+    const empty = $("library-empty");
+    empty.hidden = visible.length > 0;
+    empty.textContent = songs.length
+      ? "No songs match your search."
+      : "No songs yet. Choose “Add song” to download or import your first one.";
+    for (const song of visible) {
       const item = document.createElement("li"), load = document.createElement("button"), remove = document.createElement("button");
       load.type = remove.type = "button";
       load.className = "song-load";
       load.textContent = song.title || "Untitled song";
       if (song.id === currentId) load.setAttribute("aria-current", "true");
       load.addEventListener("click", () => {
-        if (song.id === currentId && !isDirty()) return;
-        if (!mayReplace()) return;
-        currentId = song.id; title.value = song.title; content.value = song.content;
-        persist(); renderLibrary(); resetScroll(); scheduleRender();
+        if (song.id !== currentId || isDirty()) {
+          if (!mayReplace()) return;
+          currentId = song.id; title.value = song.title; content.value = song.content;
+          persist(); renderLibrary(); resetScroll();
+        }
+        setView("reader");
       });
       remove.className = "song-delete";
       remove.textContent = "×";
@@ -200,11 +219,22 @@ if (typeof document !== "undefined") {
     }
   }
 
+  function speedLevel(value) {
+    return value <= 20 ? "Very slow" : value <= 45 ? "Slow" : value <= 70 ? "Medium" : value <= 95 ? "Fast" : "Very fast";
+  }
+
+  function updateSpeedOutput() {
+    const distance = view.scrollHeight - view.clientHeight;
+    const seconds = Math.round(distance / Number(speed.value));
+    $("speed-output").textContent = distance > 1 && seconds > 0
+      ? `${speedLevel(Number(speed.value))} · song in ~${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`
+      : speedLevel(Number(speed.value));
+  }
+
   function render() {
     pause();
     $("reading-title").textContent = (title.value || "Untitled song").toLocaleUpperCase();
     $("font-output").textContent = `${minFont.value} px`;
-    $("speed-output").textContent = `${speed.value} px/s`;
     const hasText = content.value.length > 0;
     $("reader-empty").hidden = hasText;
     display.replaceChildren();
@@ -213,6 +243,7 @@ if (typeof document !== "undefined") {
       $("reading-mode").textContent = "READY TO READ";
       $("reading-detail").textContent = "YOUR SPACE TO PLAY";
       $("scroll-toggle").disabled = $("scroll-reset").disabled = true;
+      updateSpeedOutput();
       return;
     }
     const lines = content.value.split(/\r\n|\r|\n/);
@@ -244,6 +275,7 @@ if (typeof document !== "undefined") {
     $("reading-detail").textContent = layout ? `${layout.columns} ${layout.columns === 1 ? "COLUMN" : "COLUMNS"}` : "SCROLL AT YOUR PACE";
     $("scroll-toggle").disabled = !verticalScroll;
     $("scroll-reset").disabled = !verticalScroll && !horizontalScroll;
+    updateSpeedOutput();
   }
 
   function scheduleRender() {
@@ -254,7 +286,7 @@ if (typeof document !== "undefined") {
   title.addEventListener("input", () => { persist(); scheduleRender(); });
   content.addEventListener("input", () => { persist(); scheduleRender(); });
   minFont.addEventListener("input", () => { persist(); scheduleRender(); });
-  speed.addEventListener("input", () => { $("speed-output").textContent = `${speed.value} px/s`; persist(); });
+  speed.addEventListener("input", () => { updateSpeedOutput(); persist(); });
   $("save-song").addEventListener("click", () => {
     if (!content.value.length) { notify("Add some song text before saving.", true); return; }
     const existing = songs.find(song => song.id === currentId);
@@ -272,44 +304,202 @@ if (typeof document !== "undefined") {
     currentId = null; title.value = ""; content.value = "";
     persist(); renderLibrary(); resetScroll(); scheduleRender(); title.focus();
   });
+  async function readPdf(file) {
+    try {
+      const { extractPdf } = await import("./pdf-import.js");
+      const song = await extractPdf(file);
+      if (!song || typeof song.title !== "string" || typeof song.content !== "string") throw new Error("The PDF importer returned invalid song text.");
+      return song;
+    } catch (error) {
+      throw new Error(`Could not import PDF: ${error?.message || String(error)}`);
+    }
+  }
+
+  function openSong(song) {
+    if (!mayReplace()) return false;
+    currentId = null; title.value = song.title; content.value = song.content;
+    const saved = persist();
+    renderLibrary(); resetScroll(); scheduleRender();
+    if (saved && song.warning) notify(song.warning, true);
+    return true;
+  }
+
   $("file-input").addEventListener("change", async event => {
     const file = event.target.files[0];
     event.target.value = "";
     if (!file) return;
     const request = ++fileRequest;
     try {
-      let song;
-      if (/\.pdf$/i.test(file.name)) {
-        try {
-          const { extractPdf } = await import("./pdf-import.js");
-          song = await extractPdf(file);
-          if (!song || typeof song.title !== "string" || typeof song.content !== "string") throw new Error("The PDF importer returned invalid song text.");
-        } catch (error) {
-          throw new Error(`Could not import PDF: ${error?.message || String(error)}`);
-        }
-      } else {
-        song = parseSongFile(file.name, await file.text());
-      }
-      if (request !== fileRequest || !mayReplace()) return;
-      currentId = null; title.value = song.title; content.value = song.content;
-      const saved = persist();
-      renderLibrary(); resetScroll(); scheduleRender();
-      if (saved && song.warning) notify(song.warning, true);
+      const song = /\.pdf$/i.test(file.name) ? await readPdf(file) : parseSongFile(file.name, await file.text());
+      if (request === fileRequest) openSong(song);
     } catch (error) { notify(error.message || "Could not read this file.", true); }
   });
-  $("edit-toggle").addEventListener("click", () => {
-    const workspace = $("workspace");
-    workspace.hidden = !workspace.hidden;
-    $("edit-toggle").setAttribute("aria-expanded", String(!workspace.hidden));
-    $("edit-toggle").textContent = workspace.hidden ? "Edit song" : "Close editor";
-    document.body.classList.toggle("editor-closed", workspace.hidden);
-    scheduleRender();
+  const STEPS = ["search", "selected", "generate", "read"];
+  const STEP_FILL = { search: 12, selected: 35, generate: 55, read: 88 };
+  let download = null;
+
+  function progressStep(step, text) {
+    const index = STEPS.indexOf(step);
+    document.querySelectorAll(".progress-steps li").forEach((item, i) => {
+      item.classList.toggle("is-done", i < index);
+      item.classList.toggle("is-active", i === index);
+      item.classList.remove("is-error");
+    });
+    if (text) document.querySelector(`.progress-steps [data-step="${step}"]`).textContent = text;
+    $("progress-fill").style.width = `${STEP_FILL[step]}%`;
+  }
+
+  function progressFinish(state, titleText, note = "") {
+    clearInterval(download?.timer);
+    const panel = $("download-progress");
+    panel.classList.remove("is-running");
+    panel.classList.toggle("is-error", state === "error");
+    $("progress-title").textContent = titleText;
+    $("progress-note").textContent = note;
+    $("progress-retry").hidden = state !== "error";
+    $("progress-cancel").textContent = "Close";
+    if (state === "error") document.querySelector(".progress-steps .is-active")?.classList.replace("is-active", "is-error");
+    if (state === "done") {
+      document.querySelectorAll(".progress-steps li").forEach(item => { item.classList.remove("is-active"); item.classList.add("is-done"); });
+      $("progress-fill").style.width = "100%";
+    }
+  }
+
+  function setDownloading(active) {
+    $("download-button").disabled = active;
+    $("download-query").readOnly = active;
+    document.querySelectorAll('input[name="download-type"]').forEach(input => { input.disabled = active; });
+  }
+
+  function handleProgress(event, query) {
+    if (event.step === "search") progressStep("search", "Searching Ultimate Guitar");
+    else if (event.step === "selected") {
+      $("progress-title").textContent = `Found "${event.title}"`;
+      progressStep("selected", `Picked ${event.title}`);
+    } else if (event.step === "details") {
+      const item = document.querySelector('.progress-steps [data-step="selected"]');
+      item.textContent += ` · ${event.kind} · ★${event.rating} · ${event.votes} votes`;
+    } else if (event.step === "generate") progressStep("generate", "Creating the PDF");
+    else if (event.step === "retry") {
+      $("progress-note").textContent = `Ultimate Guitar didn't respond, so the download is trying again (attempt ${event.attempt} of ${event.attempts}).`;
+      $("progress-title").textContent = `Downloading "${query}"`;
+      progressStep("search", "Searching Ultimate Guitar");
+    }
+  }
+
+  async function readEvents(response, onEvent) {
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += value;
+      let newline;
+      while ((newline = buffer.indexOf("\n")) >= 0) {
+        const line = buffer.slice(0, newline);
+        buffer = buffer.slice(newline + 1);
+        if (line.trim()) onEvent(JSON.parse(line));
+      }
+    }
+  }
+
+  function keepDownload() {
+    const existing = songs.find(song => song.title === title.value && song.content === content.value);
+    if (existing) { currentId = existing.id; persist(); return "It was already in your library."; }
+    if (songs.length >= 30) return "Your library is full, so it wasn't saved. Remove a song, then use Save to library.";
+    currentId = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    songs.unshift({ id: currentId, title: title.value, content: content.value });
+    return persist() ? "Saved to your library." : "It couldn't be saved automatically; storage may be full.";
+  }
+
+  $("download-form").addEventListener("submit", async event => {
+    event.preventDefault();
+    const query = $("download-query").value.trim();
+    if (!query || download) return;
+    const request = ++fileRequest;
+    const started = Date.now();
+    download = { abort: new AbortController(), timer: 0 };
+    const panel = $("download-progress");
+    panel.hidden = false;
+    panel.classList.add("is-running");
+    panel.classList.remove("is-error");
+    $("progress-title").textContent = `Downloading "${query}"`;
+    $("progress-note").textContent = "";
+    $("progress-retry").hidden = true;
+    $("progress-cancel").textContent = "Cancel";
+    $("progress-time").textContent = "0:00";
+    download.timer = setInterval(() => {
+      const seconds = Math.floor((Date.now() - started) / 1000);
+      $("progress-time").textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+    }, 1000);
+    ["Searching Ultimate Guitar", "Choosing the best version", "Creating the PDF", "Reading chords and lyrics"]
+      .forEach((text, i) => { document.querySelectorAll(".progress-steps li")[i].textContent = text; });
+    progressStep("search");
+    setDownloading(true);
+    try {
+      const response = await fetch("api/download", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ query, type: document.querySelector('input[name="download-type"]:checked')?.value || "" }),
+        signal: download.abort.signal,
+      });
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.error || `Download failed (${response.status}).`);
+      }
+      let result = null;
+      await readEvents(response, item => {
+        if (item.type === "progress") handleProgress(item, query);
+        else if (item.type === "error") throw new Error(item.error);
+        else if (item.type === "done") result = item;
+      });
+      if (!result) throw new Error("The server stopped before the download finished.");
+      progressStep("read", "Reading chords and lyrics");
+      const bytes = Uint8Array.from(atob(result.pdf), char => char.charCodeAt(0));
+      const song = await readPdf(new File([bytes], `${result.title}.pdf`, { type: "application/pdf" }));
+      if (request !== fileRequest) return;
+      if (!openSong(song)) { progressFinish("done", "Download kept aside", "The current unsaved text was kept."); return; }
+      const note = keepDownload();
+      renderLibrary();
+      progressFinish("done", `Ready: ${song.title}`, note);
+      view.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      setTimeout(() => { if (!download && request === fileRequest) $("download-progress").hidden = true; }, 4000);
+    } catch (error) {
+      if (error.name === "AbortError") { $("download-progress").hidden = true; notify("Download cancelled."); return; }
+      progressFinish("error", "Download failed",
+        error instanceof TypeError ? "Could not reach the download server. Is it still running?" : error.message);
+    } finally {
+      clearInterval(download.timer);
+      download = null;
+      setDownloading(false);
+    }
   });
+  $("progress-cancel").addEventListener("click", () => {
+    if (download) download.abort.abort();
+    else $("download-progress").hidden = true;
+  });
+  fetch("api/status", { cache: "no-store" }).then(response => response.ok ? response.json() : null).then(data => {
+    if (!data) return;
+    $("download-form").hidden = false;
+    if (!data.ugpdf) {
+      $("download-button").disabled = true;
+      $("download-status").classList.add("download-warning");
+      $("download-status").textContent = "Download is unavailable: the server can't find ugpdf. Install ugpdf (github.com/ltpitt/ultimateguitar-tab-to-pdf) and restart the server, or set UGPDF to its path.";
+    }
+  }).catch(() => {});
+  $("add-song").addEventListener("click", () => {
+    setView("add");
+    ($("download-form").hidden ? title : $("download-query")).focus();
+  });
+  $("back-library").addEventListener("click", () => setView("home"));
+  $("edit-current").addEventListener("click", () => setView("add"));
+  $("library-search").addEventListener("input", renderLibrary);
   $("scroll-toggle").addEventListener("click", toggleScroll);
   $("scroll-reset").addEventListener("click", resetScroll);
   document.addEventListener("keydown", event => {
-    if (event.defaultPrevented || event.repeat || event.altKey || event.ctrlKey || event.metaKey ||
-        event.target.closest("input, textarea, select, button, [contenteditable='true']")) return;
+    if (event.defaultPrevented || event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key === "Escape") { if (viewMode !== "home") { event.preventDefault(); setView("home"); } return; }
+    if (event.target.closest("input, textarea, select, button, [contenteditable='true']")) return;
     if (event.code === "Space") { event.preventDefault(); toggleScroll(); }
     else if (event.key.toLowerCase() === "r") { event.preventDefault(); resetScroll(); }
   });

@@ -5,12 +5,17 @@ can, and scrolls them at your chosen speed when it can't.
 
 ## Run locally
 
-You need Node.js 20 or newer and Python 3.
+You need Node.js 20 or newer.
 
 ```sh
-npm ci
-python3 -m http.server 8000 --bind 127.0.0.1
+make install   # once: npm ci
+make start     # start (or restart) the server in the background
 ```
+
+`make help` lists the rest: `stop`, `restart`, `status`, `logs`, `open` and
+`test`. Set `PORT` for a different port (e.g. `make start PORT=9000`). If you
+prefer npm directly, `npm ci` and `npm start` run the server in the
+foreground.
 
 Open <http://localhost:8000/>. Visit once while the server is running and wait
 for **Ready for offline use** before going offline. A service worker caches the app
@@ -19,13 +24,42 @@ app. Service workers require HTTPS or localhost. To use it on a separate
 phone or tablet, serve it over HTTPS and include the installed
 `node_modules/pdfjs-dist` assets; localhost on a phone is the phone itself.
 
+## Download a song
+
+The app opens on your library: pick a song to read it full screen, or use the
+search box to filter. Choose **Add song** to download, import, or paste a new
+one; **‹ Library** (or Escape) takes you back.
+
+When the app is served by `npm start` and
+[ugpdf](https://github.com/ltpitt/ultimateguitar-tab-to-pdf) is installed, the
+Add song screen shows a **Download from Ultimate Guitar** box. Type a search
+such as `wonderwall oasis`, optionally pick a tab type, and choose
+**Download**. The
+server runs `ugpdf`, and the resulting PDF opens in the reader and is saved to
+your library, so it's there next time without downloading again (your library
+lives in the browser's storage on this device, also offline). A progress panel
+shows each step as it happens: searching,
+the tab that was picked, creating the PDF, and reading it. You can cancel at any
+point. Downloads take 15–60 seconds. When Ultimate Guitar doesn't respond, the
+server retries on its own, up to three attempts in total.
+
+If `ugpdf` is not on `PATH`, point the server at it:
+
+```sh
+UGPDF=/path/to/ugpdf/.venv/bin/ugpdf npm start
+```
+
+The download box is hidden when the app is served by another web server or
+used offline.
+
 ## Read a song
 
-1. Import a PDF from [ultimateguitar-tab-to-pdf](https://github.com/ltpitt/ultimateguitar-tab-to-pdf),
+1. On the Add song screen, import a PDF from [ultimateguitar-tab-to-pdf](https://github.com/ltpitt/ultimateguitar-tab-to-pdf),
    a UTF-8 `.txt` file, or a supported `.json` file. You can also paste or edit
    song text directly.
 2. Check the text and spacing, then save it to the library if you want to keep
-   it. Choose **Close editor** for a larger reading area.
+   it. Pick the song from the library to read it full screen; **Edit song**
+   brings it back into the editor.
 3. Set the minimum text size. The reader tries larger sizes and columns first;
    if the song cannot fit at that minimum, it switches to a scrollable view.
    Very long lines may need horizontal scrolling.

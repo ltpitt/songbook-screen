@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test app.test.js tests/pdf-import.test.js",
+    "start": "node server.mjs",
+    "test": "node --test app.test.js tests/pdf-import.test.js tests/server.test.js",
     "test:pdf": "node --test tests/pdf-import.test.js"
   },
   "dependencies": {

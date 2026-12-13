@@ -9,23 +9,59 @@
   <link rel="stylesheet" href="styles.css">
   <title>Songbook Screen</title>
 </head>
-<body>
+<body class="view-home">
   <div class="app">
     <header class="topbar">
       <div class="brand"><span class="brand-mark" aria-hidden="true">♫</span><div><strong>Songbook Screen</strong><span>YOUR MUSIC, IN VIEW</span></div></div>
       <div class="top-actions">
         <span class="private-note"><span aria-hidden="true">●</span> Stored on this device</span>
-        <button id="edit-toggle" class="button secondary" type="button" aria-expanded="true" aria-controls="workspace">Close editor</button>
+        <button id="edit-current" class="button secondary" type="button" hidden>Edit song</button>
+        <button id="back-library" class="button secondary" type="button" hidden><span aria-hidden="true">‹</span> Library</button>
       </div>
     </header>
 
     <main>
+      <section id="home" class="workspace" aria-labelledby="library-title">
+        <div class="workspace-heading">
+          <div><p class="eyebrow">YOUR SONGBOOK</p><h1 id="library-title">Your library <span id="library-count" class="count">0</span></h1><p id="offline-status" class="muted small" role="status">Checking offline support…</p></div>
+          <button id="add-song" class="button primary" type="button"><span aria-hidden="true">+</span> Add song</button>
+        </div>
+        <input id="library-search" class="library-search" type="search" placeholder="Search your songs…" autocomplete="off" aria-label="Search your songs">
+        <ul id="library-list" class="library-list"></ul>
+        <p id="library-empty" class="empty-library">No songs yet. Choose “Add song” to download or import your first one.</p>
+      </section>
+
       <section id="workspace" class="workspace" aria-label="Song editor">
         <div class="workspace-heading">
-          <div><p class="eyebrow">YOUR SONGBOOK</p><h1>Make room for the music.</h1><p class="muted">Bring your own song, then make it yours to read.</p></div>
+          <div><p class="eyebrow">ADD A SONG</p><h2>Make room for the music.</h2><p class="muted">Download, import, or paste a song. It's saved to your library on this device.</p></div>
           <label class="button primary import-button" for="file-input"><span aria-hidden="true">↑</span> Import song</label>
           <input id="file-input" class="visually-hidden" type="file" accept=".txt,.json,.pdf,text/plain,application/json,application/pdf">
         </div>
+        <form id="download-form" class="download-form" hidden>
+          <label for="download-query">Download from Ultimate Guitar</label>
+          <div class="download-row">
+            <input id="download-query" type="search" placeholder="e.g. wonderwall oasis" maxlength="200" autocomplete="off" required>
+            <fieldset class="type-toggle"><legend class="visually-hidden">Tab type</legend><label><input type="radio" name="download-type" value="" checked><span>Any</span></label><label><input type="radio" name="download-type" value="Chords"><span>Chords</span></label><label><input type="radio" name="download-type" value="Tab"><span>Tab</span></label><label><input type="radio" name="download-type" value="Bass"><span>Bass</span></label></fieldset>
+            <button id="download-button" class="button primary" type="submit"><span aria-hidden="true">↓</span> Download</button>
+          </div>
+          <p id="download-status" class="muted small" role="status"></p>
+          <div id="download-progress" class="download-progress" hidden>
+            <div class="progress-head">
+              <strong id="progress-title" role="status" aria-live="polite"></strong>
+              <span id="progress-time" class="progress-time" aria-hidden="true">0:00</span>
+              <button id="progress-retry" class="button secondary" type="submit" hidden>Try again</button>
+              <button id="progress-cancel" class="button text-button" type="button">Cancel</button>
+            </div>
+            <div class="progress-bar" aria-hidden="true"><span id="progress-fill"></span></div>
+            <ol class="progress-steps">
+              <li data-step="search">Searching Ultimate Guitar</li>
+              <li data-step="selected">Choosing the best version</li>
+              <li data-step="generate">Creating the PDF</li>
+              <li data-step="read">Reading chords and lyrics</li>
+            </ol>
+            <p id="progress-note" class="progress-note"></p>
+          </div>
+        </form>
         <div class="workspace-grid">
           <div class="editor">
             <label for="song-title">Song title</label>
@@ -34,13 +70,6 @@
             <textarea id="song-content" spellcheck="false" placeholder="Paste or type your chords and lyrics here…"></textarea>
             <div class="editor-actions"><button id="save-song" class="button primary" type="button">Save to library</button><button id="new-song" class="button text-button" type="button">New song</button><span class="hint">.txt, songbook-screen/v1 JSON, or PDF · PDF layout may need editing</span></div>
           </div>
-          <aside class="library" aria-labelledby="library-title">
-            <div class="library-heading"><div><p class="eyebrow">KEEP CLOSE</p><h2 id="library-title">Your library</h2></div><span id="library-count" class="count">0</span></div>
-            <p class="muted small">Saved here, on this device only.</p>
-            <p id="offline-status" class="muted small" role="status">Checking offline support…</p>
-            <ul id="library-list" class="library-list"></ul>
-            <p id="library-empty" class="empty-library">Your saved songs will appear here.</p>
-          </aside>
         </div>
       </section>
 
@@ -62,7 +91,7 @@
         </div>
         <div class="transport" aria-label="Reading controls">
           <div class="transport-controls"><button id="scroll-toggle" class="button dark" type="button" disabled><span aria-hidden="true">▶</span> Start scrolling</button><button id="scroll-reset" class="button secondary" type="button" disabled>↺ <span>Reset</span></button></div>
-          <div class="speed-control"><label for="scroll-speed">Scroll speed <output id="speed-output" for="scroll-speed">30 px/s</output></label><input id="scroll-speed" type="range" min="5" max="120" step="5" value="30"></div>
+          <div class="speed-control"><label for="scroll-speed">Scroll speed <output id="speed-output" for="scroll-speed">Slow</output></label><input id="scroll-speed" type="range" min="5" max="120" step="5" value="30"></div>
           <p class="keyboard-hint">Space to play / pause <span>·</span> R to reset</p>
         </div>
       </section>
