@@ -535,9 +535,9 @@ if (typeof document !== "undefined") {
     if (!document.fullscreenElement) fullscreenExitTime = Date.now();
     document.body.classList.toggle("is-fullscreen", Boolean(document.fullscreenElement));
     wakeControls();
-    $("fullscreen-toggle").innerHTML = document.fullscreenElement
-      ? '<span aria-hidden="true">⛶</span> Exit full screen'
-      : '<span aria-hidden="true">⛶</span> Full screen';
+    const label = document.fullscreenElement ? "Exit full screen" : "Full screen";
+    $("fullscreen-toggle").innerHTML = `<span aria-hidden="true">⛶</span><span class="label">${label}</span>`;
+    $("fullscreen-toggle").setAttribute("aria-label", label);
     scheduleRender();
   });
   $("library-search").addEventListener("input", renderLibrary);
