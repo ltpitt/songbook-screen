@@ -2,6 +2,96 @@ const FORMAT = "songbook-screen/v1";
 const STORAGE_KEY = "songbook-screen/v1";
 const LINE_HEIGHT = 1.35;
 
+const CHORD = /^[A-G](?:#|b|♯|♭)?(?:(?:maj|min|dim|aug|sus|add|m)|\d|[#b+()-])*(?:\/[A-G](?:#|b|♯|♭)?)?$/i;
+
+export function isChordLine(line) {
+  const tokens = line.trim().split(/\s+/);
+  return tokens.length > 0 && tokens.every(token => CHORD.test(token));
+}
+
+export function isTabLine(line) {
+  return line.includes("|") && line.includes("--");
+}
+
+export function expandTabs(line, tabSize = 4) {
+  let result = "";
+  for (const char of line) {
+    result += char === "\t" ? " ".repeat(tabSize - (result.length % tabSize)) : char;
+  }
+  return result;
+}
+
+// True when cutting before `col` would split a run of non-space characters.
+function cutsToken(line, col) {
+  return col > 0 && col < line.length && line[col] !== " " && line[col - 1] !== " ";
+}
+
+const leadingSpaces = line => line.length - line.replace(/^ +/, "").length;
+
+// Wraps a chord line and its lyric line at the same columns, breaking at
+// lyric word boundaries without ever splitting a chord.
+export function wrapChordPair(chordLine, lyricLine, maxChars) {
+  const rows = [];
+  let chords = chordLine, lyric = lyricLine;
+  while (Math.max(chords.length, lyric.length) > maxChars) {
+    let cut = 0;
+    for (let col = Math.min(maxChars, Math.max(chords.length, lyric.length) - 1); col > 0; col--) {
+      if ((col >= lyric.length || lyric[col] === " ") && !cutsToken(lyric, col) && !cutsToken(chords, col)) { cut = col; break; }
+    }
+    if (!cut) {
+      cut = maxChars;
+      while (cut > 1 && cutsToken(chords, cut)) cut--;
+    }
+    rows.push([chords.slice(0, cut).trimEnd(), lyric.slice(0, cut).trimEnd()]);
+    chords = chords.slice(cut);
+    lyric = lyric.slice(cut);
+    const trim = Math.min(chords ? leadingSpaces(chords) : Infinity, lyric ? leadingSpaces(lyric) : Infinity);
+    if (Number.isFinite(trim) && trim > 0) { chords = chords.slice(trim); lyric = lyric.slice(trim); }
+  }
+  rows.push([chords.trimEnd(), lyric.trimEnd()]);
+  return rows;
+}
+
+export function wrapLine(line, maxChars) {
+  const rows = [];
+  let rest = line;
+  while (rest.length > maxChars) {
+    let cut = rest.lastIndexOf(" ", maxChars);
+    if (cut <= leadingSpaces(rest)) cut = maxChars;
+    rows.push(rest.slice(0, cut).trimEnd());
+    rest = rest.slice(cut).replace(/^ +/, "");
+  }
+  rows.push(rest.trimEnd());
+  return rows;
+}
+
+// Display-time wrapping: chord/lyric pairs break together, guitar tab lines
+// are never wrapped, everything else word-wraps. The stored text is untouched.
+export function wrapSong(lines, maxChars) {
+  maxChars = Math.max(8, Math.floor(maxChars));
+  const out = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = expandTabs(lines[i]);
+    if (isTabLine(line)) { out.push(line); continue; }
+    const next = i + 1 < lines.length ? expandTabs(lines[i + 1]) : null;
+    if (next !== null && next.trim() && isChordLine(line) && line.trim() && !isChordLine(next) && !isTabLine(next)) {
+      if (Math.max(line.length, next.length) > maxChars) {
+        for (const [chords, lyric] of wrapChordPair(line, next, maxChars)) {
+          if (chords) out.push(chords);
+          if (lyric || !chords) out.push(lyric);
+        }
+      } else {
+        out.push(line, next);
+      }
+      i++;
+      continue;
+    }
+    if (line.length > maxChars) out.push(...wrapLine(line, maxChars));
+    else out.push(line);
+  }
+  return out;
+}
+
 // Widths are measured at the minimum font size; monospace text scales with size.
 export function chooseLayout(lineWidths, width, height, minFont, maxFont = 30, gap = 28) {
   if (!lineWidths.length || width <= 0 || height <= 0 || minFont <= 0) return null;
@@ -18,11 +108,6 @@ export function chooseLayout(lineWidths, width, height, minFont, maxFont = 30, g
 }
 
 export function splitColumns(lines, columns) {
-  const chord = /^[A-G](?:#|b|♯|♭)?(?:(?:maj|min|dim|aug|sus|add|m)|\d|[#b+()-])*(?:\/[A-G](?:#|b|♯|♭)?)?$/i;
-  const isChordLine = line => {
-    const tokens = line.trim().split(/\s+/);
-    return tokens.length > 0 && tokens.every(token => chord.test(token));
-  };
   const result = [];
   let start = 0;
   for (let remaining = columns; remaining > 1; remaining--) {
@@ -292,7 +377,8 @@ if (typeof document !== "undefined") {
     }
     if (!layout) {
       display.classList.add("scroll-mode");
-      fillColumns(lines, { columns: 1, fontSize: Number(minFont.value) });
+      const charWidth = measuredWidths(["0"], Number(minFont.value))[0] || 1;
+      fillColumns(wrapSong(lines, (view.clientWidth - 2) / charWidth), { columns: 1, fontSize: Number(minFont.value) });
     }
     const verticalScroll = view.scrollHeight > view.clientHeight;
     const horizontalScroll = view.scrollWidth > view.clientWidth;
@@ -587,6 +673,8 @@ if (typeof document !== "undefined") {
   window.addEventListener("resize", scheduleRender);
   window.addEventListener("hashchange", route);
   if ("ResizeObserver" in window) new ResizeObserver(scheduleRender).observe(view);
+  // Re-measure once the bundled song font arrives, so widths match what is shown.
+  if (document.fonts?.ready) document.fonts.ready.then(scheduleRender);
   restore(); renderLibrary(); route();
   if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
     const status = $("offline-status");

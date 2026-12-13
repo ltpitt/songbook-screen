@@ -74,7 +74,11 @@ used offline.
    brings it back into the editor.
 3. Set the minimum text size. The reader tries larger sizes and columns first;
    if the song cannot fit at that minimum, it switches to a scrollable view.
-   Very long lines may need horizontal scrolling.
+   There, long lines wrap to the screen — chord lines break together with
+   their lyrics so chords stay above the right words — while guitar tab lines
+   (`e|--3--|`) are never wrapped and may need horizontal scrolling. Songs are
+   shown in [JetBrains Mono](https://www.jetbrains.com/lp/mono/) (bundled, SIL
+   OFL licensed — see `fonts/OFL.txt`).
 4. Start or pause automatic scrolling and adjust its speed. With the reading
    area focused, Space starts or pauses scrolling and R resets it.
 

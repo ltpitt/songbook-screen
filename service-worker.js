@@ -1,5 +1,5 @@
 // Bump this version whenever deploying a changed shell or service worker.
-const CACHE_VERSION = 'v22';
+const CACHE_VERSION = 'v23';
 const SCOPE = new URL(self.registration.scope);
 const CACHE_PREFIX = `songbook-shell:${encodeURIComponent(SCOPE.href)}:`;
 const CACHE_NAME = `${CACHE_PREFIX}${CACHE_VERSION}`;
@@ -46,6 +46,7 @@ const SHELL_PATHS = [
   'styles.css',
   'app.js',
   'pdf-import.js',
+  'fonts/JetBrainsMono-Regular.woff2',
   'node_modules/pdfjs-dist/build/pdf.mjs',
   'node_modules/pdfjs-dist/build/pdf.worker.mjs',
   ...PDF_FOXIT_FONTS.map((name) => `node_modules/pdfjs-dist/standard_fonts/${name}.pfb`),

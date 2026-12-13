@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chooseLayout, splitColumns, scrollPosition, parseSongFile } from "./app.js";
+import { chooseLayout, splitColumns, scrollPosition, parseSongFile, wrapSong, wrapChordPair, wrapLine, expandTabs, isTabLine } from "./app.js";
 
 test("fitting chooses the largest readable size and keeps columns in reading order", () => {
   const lines = ["A", "", "  B", "C", "D", "E"];
@@ -44,4 +44,40 @@ test("TXT and strict v1 JSON import preserve text exactly", () => {
     JSON.stringify({ format: "songbook-screen/v1", title: "" }),
   ]) assert.throws(() => parseSongFile("song.json", bad));
   assert.throws(() => parseSongFile("song.doc", text), /Choose/);
+});
+
+test("a chord and lyric pair wraps together, chords staying over their words", () => {
+  const chords = "C        D    Em";
+  const lyric = "hello my dear one";
+  assert.deepEqual(wrapChordPair(chords, lyric, 10),
+    [["C", "hello my"], ["D    Em", "dear one"]]);
+  // alignment preserved: D over "dear", Em over "one" in the second row
+});
+
+test("wrapping never splits a chord at the break column", () => {
+  assert.deepEqual(wrapChordPair("Cmaj7  Dsus4", "aaaaaa bbbbbb", 8),
+    [["Cmaj7", "aaaaaa"], ["Dsus4", "bbbbbb"]]);
+  // an original off-by-one chord offset survives the wrap untouched
+  assert.deepEqual(wrapChordPair("Cmaj7 Dsus4", "aaaaaa bbbbbb", 8),
+    [["Cmaj7", "aaaaaa"], ["Dsus4", " bbbbbb"]]);
+});
+
+test("wrapSong wraps pairs and plain lines but leaves guitar tab untouched", () => {
+  const tab = "e|----------------3---------------|";
+  const lines = ["[Verse]", "C        D    Em", "hello my dear one", tab, "a plain long lyric line here"];
+  assert.deepEqual(wrapSong(lines, 10), [
+    "[Verse]",
+    "C", "hello my", "D    Em", "dear one",
+    tab,
+    "a plain", "long lyric", "line here",
+  ]);
+  assert.ok(isTabLine(tab));
+  // chords that fit in the first segment leave no empty rows behind
+  assert.deepEqual(wrapSong(["C", "aaaa bbbb cccc"], 5), ["C", "aaaa", "bbbb", "cccc"]);
+});
+
+test("short songs pass through wrapSong unchanged apart from tab expansion", () => {
+  assert.deepEqual(wrapSong(["C\tG", "la la"], 40), ["C   G", "la la"]);
+  assert.equal(expandTabs("ab\tc"), "ab  c");
+  assert.deepEqual(wrapLine("word " + "x".repeat(30), 10), ["word", "x".repeat(10), "x".repeat(10), "x".repeat(10)]);
 });
