@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#17262a">
+  <meta name="description" content="A private, offline-ready song reader.">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="styles.css">
+  <title>Songbook Screen</title>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">♫</span><div><strong>Songbook Screen</strong><span>YOUR MUSIC, IN VIEW</span></div></div>
+      <div class="top-actions">
+        <span class="private-note"><span aria-hidden="true">●</span> Stored on this device</span>
+        <button id="edit-toggle" class="button secondary" type="button" aria-expanded="true" aria-controls="workspace">Close editor</button>
+      </div>
+    </header>
+
+    <main>
+      <section id="workspace" class="workspace" aria-label="Song editor">
+        <div class="workspace-heading">
+          <div><p class="eyebrow">YOUR SONGBOOK</p><h1>Make room for the music.</h1><p class="muted">Bring your own song, then make it yours to read.</p></div>
+          <label class="button primary import-button" for="file-input"><span aria-hidden="true">↑</span> Import song</label>
+          <input id="file-input" class="visually-hidden" type="file" accept=".txt,.json,.pdf,text/plain,application/json,application/pdf">
+        </div>
+        <div class="workspace-grid">
+          <div class="editor">
+            <label for="song-title">Song title</label>
+            <input id="song-title" type="text" placeholder="Untitled song" maxlength="200" autocomplete="off">
+            <div class="label-row"><label for="song-content">Song text</label><span>Spacing stays as you write it</span></div>
+            <textarea id="song-content" spellcheck="false" placeholder="Paste or type your chords and lyrics here…"></textarea>
+            <div class="editor-actions"><button id="save-song" class="button primary" type="button">Save to library</button><button id="new-song" class="button text-button" type="button">New song</button><span class="hint">.txt, songbook-screen/v1 JSON, or PDF · PDF layout may need editing</span></div>
+          </div>
+          <aside class="library" aria-labelledby="library-title">
+            <div class="library-heading"><div><p class="eyebrow">KEEP CLOSE</p><h2 id="library-title">Your library</h2></div><span id="library-count" class="count">0</span></div>
+            <p class="muted small">Saved here, on this device only.</p>
+            <p id="offline-status" class="muted small" role="status">Checking offline support…</p>
+            <ul id="library-list" class="library-list"></ul>
+            <p id="library-empty" class="empty-library">Your saved songs will appear here.</p>
+          </aside>
+        </div>
+      </section>
+
+      <section class="reader-section" aria-labelledby="reader-heading">
+        <div class="reader-heading">
+          <div><p class="eyebrow">THE READING ROOM</p><h2 id="reader-heading">Your song, center stage.</h2><p id="layout-status" class="muted small" role="status">Add a song to begin.</p></div>
+          <div class="reader-settings">
+            <label for="min-font">Minimum text size <output id="font-output" for="min-font">16 px</output></label>
+            <input id="min-font" type="range" min="12" max="28" step="1" value="16">
+          </div>
+        </div>
+        <div class="reading-frame">
+          <div class="reading-topline"><span id="reading-title">UNTITLED SONG</span><span id="reading-mode">READY TO READ</span></div>
+          <div id="reading-view" class="reading-view" tabindex="0" role="region" aria-label="Song reading area" aria-describedby="layout-status">
+            <div id="song-display" class="song-display"></div>
+            <div id="reader-empty" class="reader-empty"><span aria-hidden="true">♫</span><strong>A little space for your next song.</strong><p>Import a file or add your own text above.</p></div>
+          </div>
+          <div class="reading-footer"><span>MADE FOR THE MUSIC</span><span id="reading-detail">YOUR SPACE TO PLAY</span></div>
+        </div>
+        <div class="transport" aria-label="Reading controls">
+          <div class="transport-controls"><button id="scroll-toggle" class="button dark" type="button" disabled><span aria-hidden="true">▶</span> Start scrolling</button><button id="scroll-reset" class="button secondary" type="button" disabled>↺ <span>Reset</span></button></div>
+          <div class="speed-control"><label for="scroll-speed">Scroll speed <output id="speed-output" for="scroll-speed">30 px/s</output></label><input id="scroll-speed" type="range" min="5" max="120" step="5" value="30"></div>
+          <p class="keyboard-hint">Space to play / pause <span>·</span> R to reset</p>
+        </div>
+      </section>
+    </main>
+    <footer class="site-footer"><span>SONGBOOK SCREEN</span><span>Made for playing, not for sharing.</span></footer>
+  </div>
+  <div id="message" class="message" role="status" aria-live="polite"></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
