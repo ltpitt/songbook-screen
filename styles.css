@@ -19,3 +19,11 @@
 .view-home #workspace,.view-home .reader-section{display:none}
 .view-add #home{display:none}
 .view-reader #home,.view-reader #workspace{display:none}
+#fullscreen-exit{display:none}
+.is-fullscreen #fullscreen-exit{display:inline-flex}
+.is-fullscreen .topbar,.is-fullscreen .reader-heading,.is-fullscreen .reading-topline,.is-fullscreen .keyboard-hint{display:none}
+.is-fullscreen main{padding:0}
+.is-fullscreen .reading-frame{border:0;border-radius:0;box-shadow:none;padding:0 4%}
+.is-fullscreen .transport{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);margin:0;max-width:calc(100vw - 24px);background:#fffffff2;backdrop-filter:blur(6px);border:1px solid #e1e6dd;border-radius:12px;padding:12px 18px;box-shadow:0 10px 30px #17262a22;z-index:4;transition:opacity .25s ease}
+.is-fullscreen.controls-idle .transport{opacity:0;pointer-events:none}
+.is-fullscreen.controls-idle{cursor:none}

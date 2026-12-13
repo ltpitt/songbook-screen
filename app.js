@@ -502,9 +502,21 @@ if (typeof document !== "undefined") {
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     else document.documentElement.requestFullscreen().catch(() => notify("Full screen is not available here.", true));
   });
+  // Focus mode: in full screen only the song and its controls are visible,
+  // and the controls fade away after a few idle seconds.
+  let idleTimer = 0;
+  function wakeControls() {
+    document.body.classList.remove("controls-idle");
+    clearTimeout(idleTimer);
+    if (document.fullscreenElement) idleTimer = setTimeout(() => document.body.classList.add("controls-idle"), 3000);
+  }
+  ["pointermove", "pointerdown", "keydown"].forEach(type => document.addEventListener(type, wakeControls, { passive: true }));
+  $("fullscreen-exit").addEventListener("click", () => document.exitFullscreen().catch(() => {}));
   let fullscreenExitTime = 0;
   document.addEventListener("fullscreenchange", () => {
     if (!document.fullscreenElement) fullscreenExitTime = Date.now();
+    document.body.classList.toggle("is-fullscreen", Boolean(document.fullscreenElement));
+    wakeControls();
     $("fullscreen-toggle").innerHTML = document.fullscreenElement
       ? '<span aria-hidden="true">⛶</span> Exit full screen'
       : '<span aria-hidden="true">⛶</span> Full screen';
