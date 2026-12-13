@@ -28,7 +28,9 @@ phone or tablet, serve it over HTTPS and include the installed
 
 The app opens on your library: pick a song to read it full screen, or use the
 search box to filter. Choose **Add song** to download, import, or paste a new
-one; **‹ Library** (or Escape) takes you back.
+one; **‹ Library** (or Escape) takes you back. Every view has its own address
+(`#/`, `#/add`, `#/song/<id>`), so you can bookmark a song and the browser's
+back button works.
 
 When the app is served by `npm start` and
 [ugpdf](https://github.com/ltpitt/ultimateguitar-tab-to-pdf) is installed, the

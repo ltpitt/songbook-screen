@@ -74,7 +74,28 @@ if (typeof document !== "undefined") {
       pause();
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     }
+    document.title = mode === "reader" ? `${title.value || "Untitled song"} – Songbook Screen`
+      : mode === "add" ? "Add a song – Songbook Screen" : "Songbook Screen";
     scheduleRender();
+  }
+
+  // Hash routes (#/, #/add, #/song/<id>) so views and songs can be bookmarked.
+  function route() {
+    const hash = location.hash;
+    if (hash.startsWith("#/song/")) {
+      const id = decodeURIComponent(hash.slice("#/song/".length));
+      const song = songs.find(entry => entry.id === id);
+      if (!song || ((song.id !== currentId || isDirty()) && !mayReplace())) { location.replace("#/"); return; }
+      if (song.id !== currentId || isDirty()) {
+        currentId = song.id; title.value = song.title; content.value = song.content;
+        persist(); renderLibrary(); resetScroll();
+      }
+      setView("reader");
+    } else if (hash === "#/add") {
+      setView("add");
+    } else {
+      setView("home");
+    }
   }
 
   function notify(text, error = false) {
@@ -176,12 +197,9 @@ if (typeof document !== "undefined") {
       load.textContent = song.title || "Untitled song";
       if (song.id === currentId) load.setAttribute("aria-current", "true");
       load.addEventListener("click", () => {
-        if (song.id !== currentId || isDirty()) {
-          if (!mayReplace()) return;
-          currentId = song.id; title.value = song.title; content.value = song.content;
-          persist(); renderLibrary(); resetScroll();
-        }
-        setView("reader");
+        const target = `#/song/${encodeURIComponent(song.id)}`;
+        if (location.hash === target) route();
+        else location.hash = target;
       });
       remove.className = "song-delete";
       remove.textContent = "×";
@@ -493,11 +511,11 @@ if (typeof document !== "undefined") {
     }
   }).catch(() => {});
   $("add-song").addEventListener("click", () => {
-    setView("add");
-    ($("download-form").hidden ? title : $("download-query")).focus();
+    location.hash = "#/add";
+    requestAnimationFrame(() => ($("download-form").hidden ? title : $("download-query")).focus());
   });
-  $("back-library").addEventListener("click", () => setView("home"));
-  $("edit-current").addEventListener("click", () => setView("add"));
+  $("back-library").addEventListener("click", () => { location.hash = "#/"; });
+  $("edit-current").addEventListener("click", () => { location.hash = "#/add"; });
   $("fullscreen-toggle").addEventListener("click", () => {
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     else document.documentElement.requestFullscreen().catch(() => notify("Full screen is not available here.", true));
@@ -531,7 +549,7 @@ if (typeof document !== "undefined") {
       // One Escape leaves full screen (even where the browser doesn't do it
       // natively); the next one leaves the reader.
       if (document.fullscreenElement) { event.preventDefault(); document.exitFullscreen().catch(() => {}); }
-      else if (viewMode !== "home" && Date.now() - fullscreenExitTime > 500) { event.preventDefault(); setView("home"); }
+      else if (viewMode !== "home" && Date.now() - fullscreenExitTime > 500) { event.preventDefault(); location.hash = "#/"; }
       return;
     }
     if (event.target.closest("input, textarea, select, button, [contenteditable='true']")) return;
@@ -540,8 +558,9 @@ if (typeof document !== "undefined") {
   });
   document.addEventListener("visibilitychange", () => { if (document.hidden) pause(); });
   window.addEventListener("resize", scheduleRender);
+  window.addEventListener("hashchange", route);
   if ("ResizeObserver" in window) new ResizeObserver(scheduleRender).observe(view);
-  restore(); renderLibrary(); scheduleRender();
+  restore(); renderLibrary(); route();
   if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
     const status = $("offline-status");
     const failOffline = () => {
