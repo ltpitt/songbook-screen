@@ -146,8 +146,9 @@ export function buildBackup(songs, settings) {
   return {
     format: BACKUP_FORMAT,
     exported: new Date().toISOString(),
-    songs: songs.map(({ title, content }) => ({ title, content })),
-    settings: { minFont: String(settings.minFont), speed: String(settings.speed) },
+    songs: songs.map(({ title, content, duration }) =>
+      Number(duration) >= 30 && Number(duration) <= 1200 ? { title, content, duration: Number(duration) } : { title, content }),
+    settings: { minFont: String(settings.minFont) },
   };
 }
 
@@ -161,12 +162,13 @@ export function parseBackup(text) {
     if (!song || typeof song !== "object" || typeof song.title !== "string" || typeof song.content !== "string") {
       throw new Error("This backup file contains an invalid song entry.");
     }
-    return { title: song.title, content: song.content };
+    const entry = { title: song.title, content: song.content };
+    if (Number(song.duration) >= 30 && Number(song.duration) <= 1200) entry.duration = Number(song.duration);
+    return entry;
   });
   const settings = {};
   if (data.settings && typeof data.settings === "object") {
     if (Number(data.settings.minFont) >= 12 && Number(data.settings.minFont) <= 28) settings.minFont = String(data.settings.minFont);
-    if (Number(data.settings.speed) >= 5 && Number(data.settings.speed) <= 120) settings.speed = String(data.settings.speed);
   }
   return { songs, settings };
 }
@@ -174,11 +176,26 @@ export function parseBackup(text) {
 if (typeof document !== "undefined") {
   const $ = id => document.getElementById(id);
   const title = $("song-title"), content = $("song-content"), view = $("reading-view"), display = $("song-display");
-  const minFont = $("min-font"), speed = $("scroll-speed");
+  const minFont = $("min-font");
   let songs = [], currentId = null, playing = false, frame = 0, lastTime = null, scrollValue = 0, messageTimer = 0;
-  let renderFrame = 0, fileRequest = 0, viewMode = "home", backedUp = 0;
+  let renderFrame = 0, fileRequest = 0, viewMode = "home", backedUp = 0, duration = 180;
 
   const newId = () => globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const formatDuration = seconds => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+
+  // The scroll pace derives from "finish the song in `duration` seconds", so it
+  // is identical on every device, at every text size, and adjusts live.
+  function currentSpeed() {
+    return Math.max(1, (view.scrollHeight - view.clientHeight) / duration);
+  }
+
+  function setDuration(value) {
+    duration = Math.min(1200, Math.max(30, Math.round(value / 15) * 15));
+    const song = songs.find(entry => entry.id === currentId);
+    if (song) song.duration = duration;
+    $("duration-value").textContent = formatDuration(duration);
+    persist();
+  }
 
   function setView(mode) {
     viewMode = mode;
@@ -209,6 +226,7 @@ if (typeof document !== "undefined") {
       if (!song || ((song.id !== currentId || isDirty()) && !mayReplace())) { location.replace("#/"); return; }
       if (song.id !== currentId || isDirty()) {
         currentId = song.id; title.value = song.title; content.value = song.content;
+        duration = Number(song.duration) >= 30 && Number(song.duration) <= 1200 ? Number(song.duration) : 180;
         persist(); renderLibrary(); resetScroll();
       }
       setView("reader");
@@ -230,8 +248,8 @@ if (typeof document !== "undefined") {
   function persist() {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify({
-        songs, draft: { id: currentId, title: title.value, content: content.value },
-        minFont: minFont.value, speed: speed.value, backedUp
+        songs, draft: { id: currentId, title: title.value, content: content.value, duration },
+        minFont: minFont.value, backedUp
       }));
       return true;
     } catch {
@@ -250,9 +268,9 @@ if (typeof document !== "undefined") {
         title.value = saved.draft.title;
         content.value = saved.draft.content;
         currentId = songs.some(song => song.id === saved.draft.id) ? saved.draft.id : null;
+        if (Number(saved.draft.duration) >= 30 && Number(saved.draft.duration) <= 1200) duration = Number(saved.draft.duration);
       }
       if (Number(saved.minFont) >= 12 && Number(saved.minFont) <= 28) minFont.value = saved.minFont;
-      if (Number(saved.speed) >= 5 && Number(saved.speed) <= 120) speed.value = saved.speed;
       if (Number(saved.backedUp) > 0) backedUp = Number(saved.backedUp);
     } catch {
       notify("Your saved data could not be read. New changes may not be retained.", true);
@@ -281,7 +299,7 @@ if (typeof document !== "undefined") {
     if (lastTime !== null) {
       const maximum = view.scrollHeight - view.clientHeight;
       if (Math.abs(view.scrollTop - scrollValue) > 1) scrollValue = view.scrollTop;
-      scrollValue = scrollPosition(scrollValue, Number(speed.value), (time - lastTime) / 1000, maximum);
+      scrollValue = scrollPosition(scrollValue, currentSpeed(), (time - lastTime) / 1000, maximum);
       view.scrollTop = scrollValue;
       if (scrollValue >= maximum) { pause(); return; }
     }
@@ -366,16 +384,9 @@ if (typeof document !== "undefined") {
     }
   }
 
-  function speedLevel(value) {
-    return value <= 20 ? "Very slow" : value <= 45 ? "Slow" : value <= 70 ? "Medium" : value <= 95 ? "Fast" : "Very fast";
-  }
-
-  function updateSpeedOutput() {
-    const distance = view.scrollHeight - view.clientHeight;
-    const seconds = Math.round(distance / Number(speed.value));
-    $("speed-output").textContent = distance > 1 && seconds > 0
-      ? `${speedLevel(Number(speed.value))} · song in ~${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`
-      : speedLevel(Number(speed.value));
+  function updateDurationControl(enabled) {
+    $("duration-value").textContent = formatDuration(duration);
+    $("duration-down").disabled = $("duration-up").disabled = !enabled;
   }
 
   function render() {
@@ -393,7 +404,7 @@ if (typeof document !== "undefined") {
       $("reading-mode").textContent = "READY TO READ";
       $("reading-detail").textContent = "YOUR SPACE TO PLAY";
       $("scroll-toggle").disabled = $("scroll-reset").disabled = true;
-      updateSpeedOutput();
+      updateDurationControl(false);
       return;
     }
     const lines = content.value.split(/\r\n|\r|\n/);
@@ -430,7 +441,7 @@ if (typeof document !== "undefined") {
     view.scrollLeft = previousLeft;
     scrollValue = view.scrollTop;
     if (wasPlaying && verticalScroll && view.scrollTop < view.scrollHeight - view.clientHeight - 1) toggleScroll();
-    updateSpeedOutput();
+    updateDurationControl(verticalScroll);
   }
 
   function scheduleRender() {
@@ -441,21 +452,33 @@ if (typeof document !== "undefined") {
   title.addEventListener("input", () => { persist(); scheduleRender(); });
   content.addEventListener("input", () => { persist(); scheduleRender(); });
   minFont.addEventListener("input", () => { persist(); scheduleRender(); });
-  speed.addEventListener("input", () => { updateSpeedOutput(); persist(); });
+  function stepperHold(button, delta) {
+    let delay = 0, repeat = 0;
+    const stop = () => { clearTimeout(delay); clearInterval(repeat); };
+    button.addEventListener("pointerdown", () => {
+      setDuration(duration + delta);
+      delay = setTimeout(() => { repeat = setInterval(() => setDuration(duration + delta), 110); }, 450);
+    });
+    ["pointerup", "pointerleave", "pointercancel"].forEach(type => button.addEventListener(type, stop));
+    // Keyboard activation arrives as a click with detail 0.
+    button.addEventListener("click", event => { if (event.detail === 0) setDuration(duration + delta); });
+  }
+  stepperHold($("duration-down"), -15);
+  stepperHold($("duration-up"), 15);
   $("save-song").addEventListener("click", () => {
     if (!content.value.length) { notify("Add some song text before saving.", true); return; }
     const existing = songs.find(song => song.id === currentId);
     if (existing) { existing.title = title.value; existing.content = content.value; }
     else {
       currentId = newId();
-      songs.unshift({ id: currentId, title: title.value, content: content.value });
+      songs.unshift({ id: currentId, title: title.value, content: content.value, duration });
     }
     if (persist()) notify("Saved to your library.");
     renderLibrary();
   });
   $("new-song").addEventListener("click", () => {
     if (!mayReplace()) return;
-    currentId = null; title.value = ""; content.value = "";
+    currentId = null; title.value = ""; content.value = ""; duration = 180;
     persist(); renderLibrary(); resetScroll(); scheduleRender(); title.focus();
   });
   async function readPdf(file) {
@@ -471,7 +494,7 @@ if (typeof document !== "undefined") {
 
   function openSong(song) {
     if (!mayReplace()) return false;
-    currentId = null; title.value = song.title; content.value = song.content;
+    currentId = null; title.value = song.title; content.value = song.content; duration = 180;
     const saved = persist();
     renderLibrary(); resetScroll(); scheduleRender();
     if (saved && song.warning) notify(song.warning, true);
@@ -561,7 +584,7 @@ if (typeof document !== "undefined") {
     const existing = songs.find(song => song.title === title.value && song.content === content.value);
     if (existing) { currentId = existing.id; persist(); return "It was already in your library."; }
     currentId = newId();
-    songs.unshift({ id: currentId, title: title.value, content: content.value });
+    songs.unshift({ id: currentId, title: title.value, content: content.value, duration });
     return persist() ? "Saved to your library." : "It couldn't be saved automatically; storage may be full.";
   }
 
@@ -664,7 +687,7 @@ if (typeof document !== "undefined") {
   });
   $("backup-button").addEventListener("click", () => {
     closeMenu();
-    const backup = buildBackup(songs, { minFont: minFont.value, speed: speed.value });
+    const backup = buildBackup(songs, { minFont: minFont.value });
     const link = document.createElement("a");
     link.href = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" }));
     link.download = `songbook-backup-${new Date().toISOString().slice(0, 10)}.json`;
@@ -685,11 +708,10 @@ if (typeof document !== "undefined") {
       let added = 0, skipped = 0;
       for (const song of incoming) {
         if (songs.some(entry => entry.title === song.title && entry.content === song.content)) { skipped++; continue; }
-        songs.push({ id: newId(), title: song.title, content: song.content });
+        songs.push({ id: newId(), title: song.title, content: song.content, ...(song.duration ? { duration: song.duration } : {}) });
         added++;
       }
       if (settings.minFont) minFont.value = settings.minFont;
-      if (settings.speed) speed.value = settings.speed;
       persist(); renderLibrary(); scheduleRender();
       notify(`Restored ${added} ${added === 1 ? "song" : "songs"}${skipped ? ` (${skipped} already in your library)` : ""}.`);
     } catch (error) {

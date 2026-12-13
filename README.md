@@ -79,7 +79,10 @@ used offline.
    (`e|--3--|`) are never wrapped and may need horizontal scrolling. Songs are
    shown in [JetBrains Mono](https://www.jetbrains.com/lp/mono/) (bundled, SIL
    OFL licensed — see `fonts/OFL.txt`).
-4. Start or pause automatic scrolling and adjust its speed. With the reading
+4. Start or pause automatic scrolling. Set **Scroll the song in** to roughly
+   the song's length (−/+ step by 15 seconds, hold to repeat); the page then
+   scrolls top to bottom in exactly that time, on any device at any text
+   size, and each song remembers its own setting. With the reading
    area focused, Space starts or pauses scrolling and R resets it.
 
 PDF import extracts text, not the original page layout. Chord placement,
@@ -90,7 +93,8 @@ to check the original.
 The draft, settings, and your saved songs are stored in the browser on this
 device. They are not synced, and clearing browser data can remove them — so
 use the **⋯ menu** on the library screen to **back up** everything to a single
-JSON file (`songbook-screen/backup/v1`, titles and text preserved exactly) and
+JSON file (`songbook-screen/backup/v1`, titles, text and per-song scroll
+durations preserved exactly) and
 **restore** it on any device or browser. Restoring merges: it adds songs,
 skips exact duplicates, and never deletes anything. The menu reminds you when
 a backup is overdue, and the app asks the browser to protect its storage from

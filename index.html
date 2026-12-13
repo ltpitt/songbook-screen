@@ -101,7 +101,7 @@
         </div>
         <div class="transport" aria-label="Reading controls">
           <div class="transport-controls"><button id="scroll-toggle" class="button dark" type="button" disabled aria-label="Start scrolling"><span aria-hidden="true">▶</span><span class="label">Start scrolling</span></button><button id="scroll-reset" class="button secondary" type="button" disabled aria-label="Reset">↺ <span class="label">Reset</span></button><button id="fullscreen-exit" class="button secondary" type="button" aria-label="Exit full screen"><span aria-hidden="true">⛶</span><span class="label">Exit</span></button></div>
-          <div class="speed-control"><label for="scroll-speed"><span class="label">Scroll speed </span><output id="speed-output" for="scroll-speed">Slow</output></label><input id="scroll-speed" type="range" min="5" max="120" step="5" value="30"></div>
+          <div class="speed-control"><label id="duration-label"><span class="label">Scroll the song in</span></label><div class="duration-stepper" role="group" aria-labelledby="duration-label"><button id="duration-down" class="button secondary" type="button" aria-label="Less time (faster)">−</button><output id="duration-value" aria-live="off">3:00</output><button id="duration-up" class="button secondary" type="button" aria-label="More time (slower)">+</button></div></div>
           <p class="keyboard-hint">Space to play / pause <span>·</span> R to reset</p>
         </div>
       </section>
