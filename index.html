@@ -33,12 +33,28 @@
     <main>
       <section id="home" class="workspace" aria-labelledby="library-title">
         <div class="workspace-heading">
-          <div><p class="eyebrow">YOUR SONGBOOK</p><h1 id="library-title">Your library <span id="library-count" class="count">0</span></h1><p id="offline-status" class="muted small" role="status">Checking offline support…</p></div>
+          <div><p class="eyebrow">YOUR SONGBOOK</p><h1 id="library-title">Your library</h1><p id="offline-status" class="muted small" role="status">Checking offline support…</p></div>
           <button id="add-song" class="button primary" type="button"><span aria-hidden="true">+</span> Add song</button>
+          <button id="new-setlist" class="button primary" type="button"><span aria-hidden="true">+</span> New setlist</button>
         </div>
+        <nav class="library-tabs" aria-label="Library sections"><a id="tab-songs" href="#/">Songs <span id="library-count" class="count">0</span></a><a id="tab-sets" href="#/sets">Setlists <span id="setlist-count" class="count">0</span></a></nav>
         <input id="library-search" class="library-search" type="search" placeholder="Search your songs…" autocomplete="off" aria-label="Search your songs">
         <ul id="library-list" class="library-list"></ul>
         <p id="library-empty" class="empty-library">No songs yet. Choose “Add song” to download or import your first one.</p>
+      </section>
+
+      <section id="setlist" class="workspace" aria-label="Setlist">
+        <div class="workspace-heading">
+          <div class="setlist-name"><p class="eyebrow">SETLIST</p><label class="visually-hidden" for="setlist-name">Setlist name</label><input id="setlist-name" type="text" placeholder="Untitled setlist" maxlength="200" autocomplete="off"><p id="setlist-summary" class="muted small"></p></div>
+          <button id="setlist-play" class="button primary" type="button"><span aria-hidden="true">▶</span> Play setlist</button>
+        </div>
+        <ol id="setlist-songs" class="library-list setlist-songs"></ol>
+        <p id="setlist-empty" class="empty-library">This setlist is empty. Add songs from your library below.</p>
+        <h2 class="setlist-add-title">Add songs</h2>
+        <input id="setlist-search" class="library-search" type="search" placeholder="Search your songs…" autocomplete="off" aria-label="Search songs to add">
+        <ul id="setlist-picker" class="library-list setlist-picker"></ul>
+        <p id="setlist-picker-empty" class="empty-library"></p>
+        <div class="editor-actions"><button id="setlist-delete" class="button text-button danger" type="button">Delete setlist</button></div>
       </section>
 
       <section id="workspace" class="workspace" aria-label="Song editor">
@@ -101,8 +117,9 @@
         </div>
         <div class="transport" aria-label="Reading controls">
           <div class="transport-controls"><button id="scroll-toggle" class="button dark" type="button" disabled aria-label="Start scrolling"><span aria-hidden="true">▶</span><span class="label">Start scrolling</span></button><button id="scroll-reset" class="button secondary" type="button" disabled aria-label="Reset">↺ <span class="label">Reset</span></button><button id="fullscreen-exit" class="button secondary" type="button" aria-label="Exit full screen"><span aria-hidden="true">⛶</span><span class="label">Exit</span></button></div>
+          <div id="setlist-nav" class="setlist-nav" role="group" aria-label="Setlist" hidden><button id="setlist-prev" class="button secondary" type="button" aria-label="Previous song">‹</button><p id="setlist-position" class="setlist-position" aria-live="polite"></p><button id="setlist-next" class="button secondary" type="button" aria-label="Next song">›</button></div>
           <div class="speed-control"><label id="duration-label"><span class="label">Scroll the song in</span></label><div class="duration-stepper" role="group" aria-labelledby="duration-label"><button id="duration-down" class="button secondary" type="button" aria-label="Less time (faster)">−</button><output id="duration-value" aria-live="off">3:00</output><button id="duration-up" class="button secondary" type="button" aria-label="More time (slower)">+</button></div></div>
-          <p class="keyboard-hint">Space to play / pause <span>·</span> R to reset</p>
+          <p class="keyboard-hint">Space to play / pause <span>·</span> R to reset<span id="setlist-hint" hidden> <span>·</span> ← → songs</span></p>
         </div>
       </section>
     </main>

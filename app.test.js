@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chooseLayout, splitColumns, scrollPosition, parseSongFile, wrapSong, wrapChordPair, wrapLine, expandTabs, isTabLine, buildBackup, parseBackup } from "./app.js";
+import { chooseLayout, splitColumns, scrollPosition, parseSongFile, wrapSong, wrapChordPair, wrapLine, expandTabs, isTabLine, buildBackup, parseBackup, mergeBackup } from "./app.js";
 
 test("fitting chooses the largest readable size and keeps columns in reading order", () => {
   const lines = ["A", "", "  B", "C", "D", "E"];
@@ -106,6 +106,29 @@ test("restore rejects invalid files and import redirects backups to Restore", ()
   ]) assert.throws(() => parseBackup(bad));
   // out-of-range settings and durations are dropped, songs still restore
   assert.deepEqual(parseBackup('{"format":"songbook-screen/backup/v1","songs":[{"title":"x","content":"y","duration":"fast"}],"settings":{"minFont":"99","speed":"45"}}'),
-    { songs: [{ title: "x", content: "y" }], settings: {} });
+    { songs: [{ title: "x", content: "y" }], setlists: [], settings: {} });
   assert.throws(() => parseSongFile("b.json", '{"format":"songbook-screen/backup/v1","songs":[]}'), /Restore backup/);
+});
+
+test("setlists survive a backup and restore without duplicating anything", () => {
+  const songs = [{ id: "a", title: "One", content: "1" }, { id: "b", title: "Two", content: "2" }];
+  const setlists = [{ id: "s", name: "Gig", songIds: ["b", "a", "b", "gone"] }];
+  const backup = parseBackup(JSON.stringify(buildBackup(songs, { minFont: 16 }, setlists)));
+  assert.deepEqual(backup.setlists, [{ name: "Gig", songs: [1, 0, 1] }]);
+
+  let n = 0;
+  const fresh = mergeBackup({ songs: [], setlists: [] }, backup, () => `new${n++}`);
+  assert.deepEqual(fresh.songs.map(song => song.title), ["One", "Two"]);
+  assert.deepEqual(fresh.setlists, [{ id: "new2", name: "Gig", songIds: ["new1", "new0", "new1"] }]);
+
+  // restoring onto the device it came from links existing songs and skips the identical setlist
+  const again = mergeBackup({ songs, setlists: [{ id: "s", name: "Gig", songIds: ["b", "a", "b"] }] }, backup, () => "x");
+  assert.deepEqual([again.addedSongs, again.skippedSongs, again.addedSets], [0, 2, 0]);
+});
+
+test("restore rejects setlists that point outside the backup", () => {
+  const song = '{"title":"x","content":"y"}';
+  for (const setlists of ['{}', '[{"name":1,"songs":[]}]', '[{"name":"a","songs":[1]}]', '[{"name":"a","songs":["0"]}]']) {
+    assert.throws(() => parseBackup(`{"format":"songbook-screen/backup/v1","songs":[${song}],"setlists":${setlists}}`), /setlist/);
+  }
 });

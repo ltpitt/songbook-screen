@@ -37,8 +37,8 @@ offline support).
 The app opens on your library: pick a song to read it full screen, or use the
 search box to filter. Choose **Add song** to download, import, or paste a new
 one; **‹ Library** (or Escape) takes you back. Every view has its own address
-(`#/`, `#/add`, `#/song/<id>`), so you can bookmark a song and the browser's
-back button works.
+(`#/`, `#/sets`, `#/add`, `#/song/<id>`, `#/set/<id>`, `#/set/<id>/<n>`), so
+you can bookmark a song or a setlist and the browser's back button works.
 
 When the app is served by `npm start` and
 [ugpdf](https://github.com/ltpitt/ultimateguitar-tab-to-pdf) is installed, the
@@ -85,6 +85,21 @@ used offline.
    size, and each song remembers its own setting. With the reading
    area focused, Space starts or pauses scrolling and R resets it.
 
+## Play a setlist
+
+Switch the library to **Setlists** and choose **New setlist** to line up songs
+for a gig or rehearsal. Name it, add songs from your library (the same song can
+appear more than once), reorder them with ↑ and ↓, and take them out with ×.
+A setlist only points at your library songs, so editing a song updates it
+everywhere, and deleting a song from the library also takes it out of its
+setlists.
+
+**Play setlist** (or picking any song in it) opens the reader with **‹ ›**
+buttons and the position and next song ("2 / 12 · Next: Wonderwall"). The
+arrow keys or Page Up/Page Down move between songs too, so a Bluetooth page-turner
+pedal works hands-free. Changing songs pauses scrolling; start the next one
+when you're ready. **‹ Setlist** or Escape takes you back to the list.
+
 PDF import extracts text, not the original page layout. Chord placement,
 columns, graphics and reading order may need manual correction. PDFs containing
 only images need OCR first; if a page has no extractable text the app warns you
@@ -94,9 +109,10 @@ The draft, settings, and your saved songs are stored in the browser on this
 device. They are not synced, and clearing browser data can remove them — so
 use the **⋯ menu** on the library screen to **back up** everything to a single
 JSON file (`songbook-screen/backup/v1`, titles, text and per-song scroll
-durations preserved exactly) and
-**restore** it on any device or browser. Restoring merges: it adds songs,
-skips exact duplicates, and never deletes anything. The menu reminds you when
+durations preserved exactly, plus your setlists) and
+**restore** it on any device or browser. Restoring merges: it adds songs and
+setlists, reuses songs you already have, skips exact duplicates, and never
+deletes anything. The menu reminds you when
 a backup is overdue, and the app asks the browser to protect its storage from
 eviction. Imported files are not uploaded or cached by the app.
 
