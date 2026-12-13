@@ -515,6 +515,13 @@ if (typeof document !== "undefined") {
       notify("Offline support could not be enabled. Your song remains available on this page.", true);
     };
     status.textContent = "Preparing offline access…";
+    // When an updated service worker takes over, reload once so the page
+    // runs the new version instead of mixing old scripts with a new server.
+    let hadController = Boolean(navigator.serviceWorker.controller);
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (hadController) location.reload();
+      hadController = true;
+    });
     navigator.serviceWorker.register("service-worker.js").then(registration => {
       const installing = registration.installing;
       if (installing) {
