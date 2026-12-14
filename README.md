@@ -26,7 +26,8 @@ reading, scrolling, metronome, backup and restore work offline.
 
 GitHub Pages is static hosting: **Download from Ultimate Guitar** and **Find
 BPM online** require the optional local Node server and are not offered on the
-public site. You can still import files or paste songs there. Scanned PDFs
+public site. You can still import files or paste songs there; the Add song
+screen shows a short notice about this (dismiss it with **Got it**). Scanned PDFs
 need OCR elsewhere; PDF text layout may need editing. Full-screen and
 installation support depend on the browser; iOS uses Add to Home Screen
 rather than an Android-style install prompt.

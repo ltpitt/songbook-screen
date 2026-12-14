@@ -929,8 +929,29 @@ if (typeof document !== "undefined") {
     if (download) download.abort.abort();
     else $("download-progress").hidden = true;
   });
-  if (document.documentElement.dataset.hosting !== "static") fetch("api/status", { cache: "no-store" }).then(response => response.ok ? response.json() : null).then(data => {
-    if (!data) return;
+  const NOTICE_KEY = "songbook-screen/web-notice-dismissed";
+  function showWebOnlyNotice() {
+    $("workspace-intro").textContent = "Import or paste a song. It's saved to your library on this device.";
+    $("bpm-offline-note").hidden = false;
+    let dismissed = false;
+    try { dismissed = localStorage.getItem(NOTICE_KEY) === "1"; } catch {}
+    $("web-notice").hidden = dismissed;
+  }
+  $("web-notice-dismiss").addEventListener("click", () => {
+    $("web-notice").hidden = true;
+    try { localStorage.setItem(NOTICE_KEY, "1"); } catch {}
+  });
+  $("web-notice-paste").addEventListener("click", () => {
+    const content = $("song-content");
+    content.focus();
+    content.scrollIntoView({ behavior: "smooth", block: "center" });
+  });
+  // Downloads need the local Node server; static hosts such as GitHub Pages have none.
+  (document.documentElement.dataset.hosting === "static"
+    ? Promise.resolve(null)
+    : fetch("api/status", { cache: "no-store" }).then(response => response.ok ? response.json() : null).catch(() => null)
+  ).then(data => {
+    if (!data) return showWebOnlyNotice();
     $("download-form").hidden = false;
     $("bpm-lookup").hidden = false;
     if (!data.ugpdf) {

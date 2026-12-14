@@ -64,10 +64,17 @@
 
       <section id="workspace" class="workspace" aria-label="Song editor">
         <div class="workspace-heading">
-          <div><p class="eyebrow">ADD A SONG</p><h2>Make room for the music.</h2><p class="muted">Download, import, or paste a song. It's saved to your library on this device.</p></div>
+          <div><p class="eyebrow">ADD A SONG</p><h2>Make room for the music.</h2><p id="workspace-intro" class="muted">Download, import, or paste a song. It's saved to your library on this device.</p></div>
           <label class="button primary import-button" for="file-input"><span aria-hidden="true">↑</span> Import song</label>
           <input id="file-input" class="visually-hidden" type="file" accept=".txt,.json,.pdf,text/plain,application/json,application/pdf">
         </div>
+        <section id="web-notice" class="web-notice" aria-labelledby="web-notice-title" hidden>
+          <p class="eyebrow">NO DOWNLOADS IN THE WEB APP</p>
+          <h3 id="web-notice-title">Paste it in and play.</h3>
+          <p>Downloading from Ultimate Guitar needs the Songbook Screen server running on a computer, so it isn't available here. You can still paste chords and lyrics from any website, type them yourself, or import a TXT, JSON or PDF file.</p>
+          <p class="web-notice-tip">Tip: copying from a desktop browser keeps chords lined up best. Check the preview before saving.</p>
+          <div class="web-notice-actions"><button id="web-notice-paste" class="button primary" type="button">Paste a song</button><button id="web-notice-dismiss" class="button text-button" type="button">Got it</button></div>
+        </section>
         <form id="download-form" class="download-form" hidden>
           <label for="download-query">Download from Ultimate Guitar</label>
           <div class="download-row">
@@ -136,6 +143,7 @@
           <fieldset class="type-toggle metro-meter"><legend class="visually-hidden">Time signature</legend><label><input type="radio" name="meter" value="4/4" checked><span>4/4</span></label><label><input type="radio" name="meter" value="3/4"><span>3/4</span></label><label><input type="radio" name="meter" value="6/8"><span>6/8</span></label></fieldset>
           <label class="metro-check"><input id="count-in" type="checkbox"><span>Count in one bar before scrolling</span></label>
           <button id="metro-start" class="button dark metro-start" type="button">▶ Start metronome</button>
+          <p id="bpm-offline-note" class="muted small bpm-offline-note" hidden>Online BPM lookup needs the computer server. Tap the tempo instead.</p>
           <div id="bpm-lookup" class="bpm-lookup" hidden>
             <button id="bpm-find" class="button secondary" type="button">Find BPM online</button>
             <p id="bpm-status" class="muted small" role="status"></p>
