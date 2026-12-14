@@ -4,7 +4,7 @@ HOST ?= 127.0.0.1
 LOG  ?= server.log
 URL  := http://localhost:$(PORT)/
 
-.PHONY: help install start lan stop restart status logs open test
+.PHONY: help install start lan stop restart status logs open test build release deploy rollback
 
 help: ## Show this help
 	@grep -E '^[a-z]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-10s %s\n", $$1, $$2}'
@@ -44,3 +44,19 @@ open: ## Open the app in the browser, starting the server if needed
 
 test: ## Run the test suite
 	npm test
+
+build: ## Build the static GitHub Pages site in dist/
+	npm run build
+
+release: ## Tag latest origin/main and deploy it: make release VERSION=1.2.3 (requires gh)
+	@printf '%s\n' '$(VERSION)' | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$$' || { echo "Use VERSION=MAJOR.MINOR.PATCH (e.g. 1.2.3)"; exit 1; }
+	git fetch origin main
+	git tag -a 'v$(VERSION)' origin/main -m 'Release v$(VERSION)'
+	git push origin 'refs/tags/v$(VERSION)'
+	@$(MAKE) deploy VERSION=$(VERSION)
+
+deploy: ## Manually deploy a release: make deploy VERSION=1.2.3 (requires gh)
+	@printf '%s\n' '$(VERSION)' | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$$' || { echo "Use VERSION=MAJOR.MINOR.PATCH (e.g. 1.2.3)"; exit 1; }
+	gh workflow run pages.yml --ref main -f 'ref=v$(VERSION)'
+
+rollback: deploy ## Redeploy an older release: make rollback VERSION=1.2.3

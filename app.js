@@ -929,7 +929,7 @@ if (typeof document !== "undefined") {
     if (download) download.abort.abort();
     else $("download-progress").hidden = true;
   });
-  fetch("api/status", { cache: "no-store" }).then(response => response.ok ? response.json() : null).then(data => {
+  if (document.documentElement.dataset.hosting !== "static") fetch("api/status", { cache: "no-store" }).then(response => response.ok ? response.json() : null).then(data => {
     if (!data) return;
     $("download-form").hidden = false;
     $("bpm-lookup").hidden = false;

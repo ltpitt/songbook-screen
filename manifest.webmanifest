@@ -2,12 +2,12 @@
   "id": "./",
   "name": "Songbook Screen",
   "short_name": "Songbook",
-  "description": "A simple screen for your songbook.",
+  "description": "A private, offline-ready song reader.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#101827",
-  "theme_color": "#101827",
+  "background_color": "#f6f5ee",
+  "theme_color": "#17262a",
   "icons": [
     {
       "src": "icons/icon-192.png",

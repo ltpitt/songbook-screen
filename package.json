@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "start": "node server.mjs",
-    "test": "node --test app.test.js tests/pdf-import.test.js tests/server.test.js",
+    "build": "node build-pages.mjs",
+    "test": "node --test app.test.js tests/*.test.js",
     "test:pdf": "node --test tests/pdf-import.test.js"
   },
   "dependencies": {
