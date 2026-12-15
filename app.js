@@ -548,8 +548,11 @@ if (typeof document !== "undefined") {
     for (const song of visible) {
       const item = document.createElement("li"), load = document.createElement("button"), remove = document.createElement("button");
       load.type = remove.type = "button";
-      load.className = "song-load";
-      load.textContent = song.title || "Untitled song";
+      load.className = "song-load row-button";
+      load.append(Object.assign(document.createElement("span"), { className: "row-title", textContent: song.title || "Untitled song" }));
+      if (isBpm(song.bpm)) {
+        load.append(Object.assign(document.createElement("span"), { className: "row-meta", textContent: `${song.bpm} BPM` }));
+      }
       if (song.id === currentId) load.setAttribute("aria-current", "true");
       load.addEventListener("click", () => {
         const target = `#/song/${encodeURIComponent(song.id)}`;
@@ -591,13 +594,14 @@ if (typeof document !== "undefined") {
     };
     set.songIds.forEach((id, i) => {
       const name = titleOf(id);
+      const tempo = songs.find(song => song.id === id)?.bpm;
       const { item } = listRow(name, () => { location.hash = setRoute(set.id, i + 1); }, [
         { text: "↑", label: `Move ${name} up`, className: "move-up", disabled: i === 0, onClick: () => move(i, i - 1) },
         { text: "↓", label: `Move ${name} down`, className: "move-down", disabled: i === set.songIds.length - 1, onClick: () => move(i, i + 1) },
         { text: "×", label: `Take ${name} out of this setlist`, onClick: () => {
           set.songIds.splice(i, 1); persist(); renderSetlist(); renderLibrary();
         } },
-      ]);
+      ], isBpm(tempo) ? `${tempo} BPM` : "");
       item.querySelector(".song-load").prepend(Object.assign(document.createElement("span"), { className: "row-num", textContent: i + 1 }));
       list.append(item);
     });

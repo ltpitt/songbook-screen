@@ -134,7 +134,8 @@ you can bookmark a song or a setlist and the browser's back button works.
 
 Songs and setlists are listed A–Z (ignoring a leading "The"); songs inside a
 setlist keep the order you set. In full screen the song title stays as a small
-label in the top-right corner.
+label in the top-right corner. Songs with a saved tempo show it next to their
+title (for example `120 BPM`) in the library and in setlists.
 
 When the app is served by `npm start` and
 [ugpdf](https://github.com/ltpitt/ultimateguitar-tab-to-pdf) is installed, the
