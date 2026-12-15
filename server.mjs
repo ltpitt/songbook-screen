@@ -39,17 +39,52 @@ export function bpmQuery(title) {
     .replace(/[–—-]/g, " ").replace(/\s+/g, " ").trim().slice(0, 120);
 }
 
+// "Oasis – Wonderwall (ver 3)" → { artist: "Oasis", title: "Wonderwall" }; null if there's no artist part.
+export function splitSongTitle(query) {
+  const match = /^(.+?)\s+[–—-]\s+(.+)$/.exec(String(query || "").trim());
+  if (!match || match[0].length > 200) return null;
+  const title = match[2].replace(/\s*\((?:ver(?:sion)?\s*\d+|official)\)$/i, "").trim();
+  return title ? { artist: match[1], title } : null;
+}
+
+const nameKey = value => String(value ?? "").normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase();
+
+const close = (a, b) => Math.abs(a - b) <= 2;
+
+// A tempo is only filled in automatically when SongBPM and Deezer both have the
+// exact artist and title and agree, directly or as half/double time (87 vs 174).
+// Half/double agreement fills the slower value; the metronome's ×2 fixes it if needed.
+export function agreedBpm(results, artist, title) {
+  const tempoOf = source => {
+    const tempos = results.filter(result => result.source === source &&
+      nameKey(result.artist) === nameKey(artist) && nameKey(result.title) === nameKey(title)).map(result => result.bpm);
+    if (!tempos.length || Math.max(...tempos) - Math.min(...tempos) > 2) return null;
+    return tempos.reduce((sum, value) => sum + value, 0) / tempos.length;
+  };
+  const songBpm = tempoOf("SongBPM"), deezer = tempoOf("Deezer");
+  if (songBpm === null || deezer === null) return null;
+  if (close(songBpm, deezer)) return Math.round((songBpm + deezer) / 2);
+  const [slow, fast] = songBpm < deezer ? [songBpm, deezer] : [deezer, songBpm];
+  return close(slow * 2, fast) ? Math.round(slow) : null;
+}
+
 const decodeEntities = text => text.replace(/&(amp|quot|#39|apos|lt|gt);/g, (_, name) =>
   ({ amp: "&", quot: '"', "#39": "'", apos: "'", lt: "<", gt: ">" })[name]);
 const plain = html => decodeEntities(html.replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim();
 
 // songbpm.com search results: each is a link holding artist, title, key, duration and BPM.
+function* songBpmRows(html) {
+  for (const [, block] of html.matchAll(/<a[^>]+href="\/@[^"]+"[^>]*>([\s\S]*?)<\/a>/g)) {
+    const [artist, title] = [...block.matchAll(/<p[^>]*>([\s\S]*?)<\/p>/g)].map(match => plain(match[1]));
+    if (artist && title) yield { artist, title, block };
+  }
+}
+
 export function parseSongBpm(html) {
   const results = [];
-  for (const [, block] of html.matchAll(/<a[^>]+href="\/@[^"]+"[^>]*>([\s\S]*?)<\/a>/g)) {
-    const texts = [...block.matchAll(/<p[^>]*>([\s\S]*?)<\/p>/g)].map(match => plain(match[1]));
+  for (const { artist, title, block } of songBpmRows(html)) {
     const bpm = Number(block.match(/>\s*BPM\s*<\/span>\s*<span[^>]*>\s*(\d+(?:\.\d+)?)\s*</)?.[1]);
-    if (texts.length >= 2 && bpm > 0) results.push({ source: "SongBPM", artist: texts[0], title: texts[1], bpm: Math.round(bpm) });
+    if (bpm > 0) results.push({ source: "SongBPM", artist, title, bpm: Math.round(bpm) });
   }
   return results;
 }
@@ -81,7 +116,7 @@ function run(command, args, { timeout, signal, onLine = () => {} }) {
   });
 }
 
-export function createSongbookServer({ root = fileURLToPath(new URL(".", import.meta.url)), ugpdf = "ugpdf", timeout = 180_000, attempts = 3, fetch: fetchImpl = globalThis.fetch } = {}) {
+export function createSongbookServer({ root = fileURLToPath(new URL(".", import.meta.url)), ugpdf = "ugpdf", timeout = 180_000, attempts = 3, fetch: fetchImpl = globalThis.fetch, musicBrainzDelay = 1100 } = {}) {
   root = resolve(root);
   let busy = false;
   let available = null;
@@ -173,19 +208,43 @@ export function createSongbookServer({ root = fileURLToPath(new URL(".", import.
     }
   }
 
-  // Asks free, keyless sources for a tempo. Results are suggestions the user
-  // picks from: online tempos are sometimes doubled or halved.
+  const get = (url, options = {}) => fetchImpl(url, { ...options, signal: AbortSignal.timeout(8000),
+    headers: { "User-Agent": "Mozilla/5.0 (songbook-screen)", ...options.headers } });
+  const searchSongBpm = query => get("https://songbpm.com/searches", {
+    method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ query }).toString(),
+  });
+  const searchDeezer = (query, limit) => get(`https://api.deezer.com/search?limit=${limit}&q=${encodeURIComponent(query)}`);
+  // MusicBrainz allows one request per second, so calls queue up behind each other.
+  // It also answers 503 when busy; those are retried twice.
+  let musicBrainzQueue = Promise.resolve();
+  const pauseMusicBrainz = () => new Promise(done => setTimeout(done, musicBrainzDelay));
+  const musicBrainz = path => {
+    const call = musicBrainzQueue.then(async () => {
+      for (let attempt = 1; ; attempt++) {
+        const response = await get(`https://musicbrainz.org/ws/2/${path}`, {
+          headers: { "User-Agent": "SongbookScreen/1.0 (https://github.com/ltpitt/songbook-screen)" },
+        });
+        if (response.status !== 503 || attempt === 3) return response;
+        await pauseMusicBrainz();
+      }
+    });
+    musicBrainzQueue = call.catch(() => {}).then(pauseMusicBrainz);
+    return call;
+  };
+  const expectOk = (response, source) => {
+    if (!response.ok) throw new Error(`${source} returned HTTP ${response.status}`);
+    return response;
+  };
+  const quote = value => `"${value.replace(/["\\]/g, "\\$&")}"`;
+
+  // Online tempos are sometimes doubled or halved, so the user picks a suggestion.
   async function findBpm(query) {
-    const get = (url, options = {}) => fetchImpl(url, { ...options, signal: AbortSignal.timeout(8000),
-      headers: { "User-Agent": "Mozilla/5.0 (songbook-screen)", ...options.headers } });
     const songBpm = async () => {
-      const response = await get("https://songbpm.com/searches", {
-        method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ query }).toString(),
-      });
+      const response = await searchSongBpm(query);
       return response.ok ? parseSongBpm(await response.text()).slice(0, 4) : [];
     };
     const deezer = async () => {
-      const response = await get(`https://api.deezer.com/search?limit=3&q=${encodeURIComponent(query)}`);
+      const response = await searchDeezer(query, 3);
       const tracks = response.ok ? (await response.json()).data || [] : [];
       const details = await Promise.all(tracks.map(track =>
         get(`https://api.deezer.com/track/${encodeURIComponent(track.id)}`).then(r => r.ok ? r.json() : null).catch(() => null)));
@@ -203,9 +262,97 @@ export function createSongbookServer({ root = fileURLToPath(new URL(".", import.
   }
 
   async function bpm(req, res) {
-    const query = bpmQuery(new URL(req.url, "http://localhost").searchParams.get("q"));
+    const raw = new URL(req.url, "http://localhost").searchParams.get("q");
+    const query = bpmQuery(raw);
     if (!query) return sendJson(res, 400, { error: "Give the song a title first." });
-    sendJson(res, 200, { query, results: await findBpm(query) });
+    const results = await findBpm(query), song = splitSongTitle(raw);
+    sendJson(res, 200, { query, results, suggested: song ? agreedBpm(results, song.artist, song.title) : null });
+  }
+
+  async function songLength(req, res) {
+    const song = splitSongTitle(new URL(req.url, "http://localhost").searchParams.get("q"));
+    if (!song) return sendJson(res, 400, { error: "Use Artist – Song title to find a length online." });
+    const { artist, title } = song;
+
+    const terms = `${artist} ${title}`;
+    const matches = (name, track) => nameKey(name) === nameKey(artist) && nameKey(track) === nameKey(title);
+    const settled = await Promise.allSettled([
+      (async () => {
+        const { data } = await expectOk(await searchDeezer(terms, 10), "Deezer").json();
+        if (!Array.isArray(data)) throw new Error("Deezer did not return search results");
+        return data.filter(track => matches(track.artist?.name, track.title)).map(track => track.duration);
+      })(),
+      (async () => {
+        const html = await expectOk(await searchSongBpm(terms), "SongBPM").text();
+        return [...songBpmRows(html)].filter(row => matches(row.artist, row.title)).map(({ block }) => {
+          const time = block.match(/>\s*Duration\s*<\/span>\s*<span[^>]*>\s*(\d+):([0-5]\d)\s*</);
+          return time ? Number(time[1]) * 60 + Number(time[2]) : null;
+        });
+      })(),
+      (async () => {
+        const params = new URLSearchParams({ query: `recording:${quote(title)} AND artist:${quote(artist)}`, limit: "10", fmt: "json" });
+        const { recordings } = await expectOk(await musicBrainz(`recording/?${params}`), "MusicBrainz").json();
+        if (!Array.isArray(recordings)) throw new Error("MusicBrainz did not return search results");
+        return recordings.filter(track => !track.disambiguation && matches(
+          track["artist-credit"]?.map(credit => `${credit.name}${credit.joinphrase || ""}`).join(""), track.title))
+          .map(track => Number.isSafeInteger(track.length) ? Math.round(track.length / 1000) : null);
+      })(),
+    ]);
+    for (const result of settled) {
+      if (result.status === "rejected") console.warn("Song length source failed:", result.reason.message);
+    }
+    // Let each source abstain if it has conflicting recordings under the same name.
+    const agree = lengths => lengths.length > 0 && Math.max(...lengths) - Math.min(...lengths) <= 5;
+    const lengths = settled.flatMap(result => {
+      if (result.status !== "fulfilled") return [];
+      const candidates = result.value.filter(value => Number.isSafeInteger(value) && value > 0);
+      return agree(candidates) ? [candidates[0]] : [];
+    });
+    if (agree(lengths)) return sendJson(res, 200, { lengthSeconds: lengths[0] });
+    if (settled.every(result => result.status === "rejected")) {
+      return sendJson(res, 502, { error: "Couldn’t look up song length. Try again or enter it by hand." });
+    }
+    sendJson(res, 200, { lengthSeconds: null });
+  }
+
+  // Genre belongs to the artist on MusicBrainz (curated genres, most votes first);
+  // Deezer's album genre is the fallback.
+  async function genre(req, res) {
+    const song = splitSongTitle(new URL(req.url, "http://localhost").searchParams.get("q"));
+    if (!song) return sendJson(res, 400, { error: "Use Artist – Song title to find a genre online." });
+    const { artist, title } = song;
+    const settled = await Promise.allSettled([
+      (async () => {
+        const params = new URLSearchParams({ query: `artist:${quote(artist)}`, limit: "5", fmt: "json" });
+        const { artists } = await expectOk(await musicBrainz(`artist/?${params}`), "MusicBrainz").json();
+        if (!Array.isArray(artists)) throw new Error("MusicBrainz did not return search results");
+        // Results come best match first; several artists can share a name.
+        const found = artists.find(entry => nameKey(entry.name) === nameKey(artist));
+        if (!found) return null;
+        const { genres } = await expectOk(await musicBrainz(`artist/${encodeURIComponent(found.id)}?inc=genres&fmt=json`), "MusicBrainz").json();
+        const top = (Array.isArray(genres) ? genres : []).filter(entry => typeof entry?.name === "string" && entry.count > 0)
+          .sort((a, b) => b.count - a.count)[0];
+        return top ? top.name.replace(/(^|[\s/&])\p{Ll}/gu, letter => letter.toUpperCase()) : null;
+      })(),
+      (async () => {
+        const { data } = await expectOk(await searchDeezer(`${artist} ${title}`, 10), "Deezer").json();
+        if (!Array.isArray(data)) throw new Error("Deezer did not return search results");
+        const track = data.find(entry => nameKey(entry.artist?.name) === nameKey(artist) && nameKey(entry.title) === nameKey(title));
+        if (!track?.album?.id) return null;
+        const album = await expectOk(await get(`https://api.deezer.com/album/${encodeURIComponent(track.album.id)}`), "Deezer").json();
+        return album.genres?.data?.[0]?.name || null;
+      })(),
+    ]);
+    for (const result of settled) {
+      if (result.status === "rejected") console.warn("Genre source failed:", result.reason.message);
+    }
+    const found = settled.map(result => result.status === "fulfilled" ? result.value : null)
+      .find(value => typeof value === "string" && value.trim() && value.trim().length <= 60);
+    if (found) return sendJson(res, 200, { genre: found.trim() });
+    if (settled.every(result => result.status === "rejected")) {
+      return sendJson(res, 502, { error: "Couldn’t look up genre. Try again or enter it by hand." });
+    }
+    sendJson(res, 200, { genre: null });
   }
 
   async function serveStatic(req, res) {
@@ -231,6 +378,8 @@ export function createSongbookServer({ root = fileURLToPath(new URL(".", import.
       if (pathname === "/api/status" && req.method === "GET") return sendJson(res, 200, { ugpdf: await ugpdfAvailable() });
       if (pathname === "/api/download" && req.method === "POST") return await download(req, res);
       if (pathname === "/api/bpm" && req.method === "GET") return await bpm(req, res);
+      if (pathname === "/api/song-length" && req.method === "GET") return await songLength(req, res);
+      if (pathname === "/api/genre" && req.method === "GET") return await genre(req, res);
       if (pathname.startsWith("/api/")) return sendJson(res, 404, { error: "Not found." });
       if (req.method !== "GET" && req.method !== "HEAD") return res.writeHead(405).end();
       await serveStatic(req, res);

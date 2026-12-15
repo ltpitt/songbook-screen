@@ -174,12 +174,45 @@ export function tapTempo(times) {
   return Math.min(300, Math.max(30, bpm));
 }
 
-// The per-song settings that travel with a song: scroll time, tempo and meter.
+const isSongLength = value => Number.isSafeInteger(value) && value > 0 && value <= 59_999;
+const isMinFont = value => Number.isInteger(value) && value >= 12 && value <= 28;
+const formatSongLength = value => `${Math.floor(value / 60)}:${String(value % 60).padStart(2, "0")}`;
+const isGenre = value => typeof value === "string" && value.length > 0 && value.length <= 60 && value.trim() === value;
+
+export function songMeta(song) {
+  return [
+    isGenre(song?.genre) ? song.genre : "",
+    isBpm(song?.bpm) ? `${song.bpm} BPM` : "",
+    isSongLength(song?.lengthSeconds) ? formatSongLength(song.lengthSeconds) : "",
+  ].filter(Boolean).join(" · ");
+}
+
+export function parseSongLength(text) {
+  const match = /^(\d{1,3}):([0-5]\d)$/.exec(text.trim());
+  const seconds = match ? Number(match[1]) * 60 + Number(match[2]) : 0;
+  return isSongLength(seconds) ? seconds : null;
+}
+
+export function setlistLengthSummary(entries) {
+  let seconds = 0, missing = 0;
+  for (const song of entries) {
+    if (isSongLength(song?.lengthSeconds)) seconds += song.lengthSeconds;
+    else missing++;
+  }
+  const summary = seconds ? [`Estimated music: ${formatSongLength(seconds)}`] : [];
+  if (missing) summary.push(`${missing} ${missing === 1 ? "song" : "songs"} without a length`);
+  return summary.join(" · ");
+}
+
 function songSettings(song) {
   const settings = {};
   if (Number(song.duration) >= 30 && Number(song.duration) <= 1200) settings.duration = Number(song.duration);
+  if (isMinFont(song.minFont)) settings.minFont = song.minFont;
   if (isBpm(song.bpm)) settings.bpm = Number(song.bpm);
   if (isMeter(song.meter)) settings.meter = song.meter;
+  if (isSongLength(song.lengthSeconds)) settings.lengthSeconds = song.lengthSeconds;
+  const genre = typeof song.genre === "string" ? song.genre.trim() : "";
+  if (isGenre(genre)) settings.genre = genre;
   return settings;
 }
 
@@ -248,9 +281,25 @@ export function mergeBackup(library, backup, newId) {
 if (typeof document !== "undefined") {
   const $ = id => document.getElementById(id);
   const title = $("song-title"), content = $("song-content"), view = $("reading-view"), display = $("song-display");
+  const lengthInput = $("song-length"), genreInput = $("song-genre"), bpmField = $("song-bpm");
+  // Song details that can be looked up online. Length and genre are kept with
+  // "Save to library"; BPM is the metronome tempo, which saves as it changes.
+  const details = {
+    length: { input: lengthInput, api: "song-length", reply: "lengthSeconds", field: "lengthSeconds", name: "length", valid: isSongLength,
+      fill: value => { lengthInput.value = formatSongLength(value); } },
+    genre: { input: genreInput, api: "genre", reply: "genre", field: "genre", name: "genre", valid: isGenre,
+      fill: value => { genreInput.value = value; } },
+    bpm: { input: bpmField, api: "bpm", reply: "suggested", field: "bpm", name: "BPM", valid: isBpm,
+      fill: value => { bpm = value; updateTempoControls(); } },
+  };
+  for (const [id, detail] of Object.entries(details)) {
+    Object.assign(detail, { find: $(`song-${id}-find`), status: $(`song-${id}-status`), pending: new Map(), manual: null });
+  }
   const minFont = $("min-font");
+  let defaultMinFont = minFont.value;
   let songs = [], currentId = null, playing = false, frame = 0, lastTime = null, scrollValue = 0, messageTimer = 0;
   let renderFrame = 0, fileRequest = 0, viewMode = "home", backedUp = 0, duration = 180;
+  let metadataBatch = null, lookupAvailable = false;
   // A setlist only references songs; currentSet is set while editing or playing one.
   let setlists = [], currentSet = null, homeTab = "songs";
   // Tempo of the current song; null until the user sets one (100 is only shown).
@@ -287,6 +336,7 @@ if (typeof document !== "undefined") {
     $("edit-current").hidden = mode !== "reader";
     $("fullscreen-toggle").hidden = mode !== "reader" || !document.documentElement.requestFullscreen;
     $("menu-button").hidden = mode !== "home";
+    $("fill-setlist-details").hidden = mode !== "set" || !lookupAvailable;
     closeMenu();
     if (mode !== "reader") {
       pause();
@@ -307,6 +357,8 @@ if (typeof document !== "undefined") {
     if (!mayReplace()) return false;
     pause();
     currentId = song.id; title.value = song.title; content.value = song.content;
+    minFont.value = isMinFont(song.minFont) ? song.minFont : defaultMinFont;
+    resetDetails(song);
     duration = Number(song.duration) >= 30 && Number(song.duration) <= 1200 ? Number(song.duration) : 180;
     stopMetronome();
     bpm = isBpm(song.bpm) ? Number(song.bpm) : null;
@@ -334,6 +386,8 @@ if (typeof document !== "undefined") {
       if (!set) { location.replace("#/sets"); return; }
       if (rawPosition === undefined) {
         currentSet = { id: set.id, index: -1 };
+        setSetlistPickerOpen(false);
+        $("setlist-search").value = "";
         renderSetlist();
         setView("set");
         return;
@@ -373,8 +427,8 @@ if (typeof document !== "undefined") {
   function persist() {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify({
-        songs, setlists, draft: { id: currentId, title: title.value, content: content.value, duration, bpm, meter },
-        minFont: minFont.value, backedUp, countIn
+        songs, setlists, draft: { id: currentId, title: title.value, content: content.value, lengthText: lengthInput.value, genreText: genreInput.value, duration, bpm, meter },
+        minFont: defaultMinFont, backedUp, countIn
       }));
       return true;
     } catch {
@@ -399,11 +453,16 @@ if (typeof document !== "undefined") {
         if (Number(saved.draft.duration) >= 30 && Number(saved.draft.duration) <= 1200) duration = Number(saved.draft.duration);
         // A saved song's own tempo wins over the draft copy.
         const tempo = songs.find(song => song.id === currentId) || saved.draft;
+        lengthInput.value = typeof saved.draft.lengthText === "string" ? saved.draft.lengthText
+          : isSongLength(tempo.lengthSeconds) ? formatSongLength(tempo.lengthSeconds) : "";
+        genreInput.value = typeof saved.draft.genreText === "string" ? saved.draft.genreText : isGenre(tempo.genre) ? tempo.genre : "";
         if (isBpm(tempo.bpm)) bpm = Number(tempo.bpm);
         if (isMeter(tempo.meter)) meter = tempo.meter;
       }
       countIn = saved.countIn === true;
-      if (Number(saved.minFont) >= 12 && Number(saved.minFont) <= 28) minFont.value = saved.minFont;
+      if (Number(saved.minFont) >= 12 && Number(saved.minFont) <= 28) defaultMinFont = String(saved.minFont);
+      const currentSong = songs.find(song => song.id === currentId);
+      minFont.value = isMinFont(currentSong?.minFont) ? currentSong.minFont : defaultMinFont;
       if (Number(saved.backedUp) > 0) backedUp = Number(saved.backedUp);
     } catch {
       notify("Your saved data could not be read. New changes may not be retained.", true);
@@ -412,11 +471,14 @@ if (typeof document !== "undefined") {
 
   function isDirty() {
     const saved = songs.find(song => song.id === currentId);
-    return saved ? saved.title !== title.value || saved.content !== content.value : Boolean(title.value || content.value);
+    const lengthText = lengthInput.value.trim();
+    const savedLength = isSongLength(saved?.lengthSeconds) ? formatSongLength(saved.lengthSeconds) : "";
+    if (genreInput.value.trim() !== (isGenre(saved?.genre) ? saved.genre : "")) return true;
+    return lengthText !== savedLength || (saved ? saved.title !== title.value || saved.content !== content.value : Boolean(title.value || content.value));
   }
 
   function mayReplace() {
-    return !isDirty() || confirm("Replace the current unsaved text? Save it to your library first if you want to keep it.");
+    return !isDirty() || confirm("Replace the current unsaved song edits? Save to your library first if you want to keep them.");
   }
 
   function pause() {
@@ -532,14 +594,15 @@ if (typeof document !== "undefined") {
       if (active) $(tab).setAttribute("aria-current", "page"); else $(tab).removeAttribute("aria-current");
     }
     $("add-song").hidden = onSets;
+    $("fill-library-details").hidden = onSets || !lookupAvailable;
     $("new-setlist").hidden = !onSets;
-    const placeholder = onSets ? "Search your setlists…" : "Search your songs…";
+    const placeholder = onSets ? "Search your setlists…" : "Search songs or genres…";
     $("library-search").placeholder = placeholder;
     $("library-search").setAttribute("aria-label", placeholder.slice(0, -1));
     updateBackupStatus();
     if (onSets) { renderSetlistIndex(); return; }
     const filter = $("library-search").value.trim().toLocaleLowerCase();
-    const visible = byName(songs.filter(song => (song.title || "Untitled song").toLocaleLowerCase().includes(filter)), songTitle);
+    const visible = byName(songs.filter(song => songMatches(song, filter)), songTitle);
     const empty = $("library-empty");
     empty.hidden = visible.length > 0;
     empty.textContent = songs.length
@@ -548,10 +611,11 @@ if (typeof document !== "undefined") {
     for (const song of visible) {
       const item = document.createElement("li"), load = document.createElement("button"), remove = document.createElement("button");
       load.type = remove.type = "button";
-      load.className = "song-load row-button";
+      load.className = "song-load row-button song-detail-row";
       load.append(Object.assign(document.createElement("span"), { className: "row-title", textContent: song.title || "Untitled song" }));
-      if (isBpm(song.bpm)) {
-        load.append(Object.assign(document.createElement("span"), { className: "row-meta", textContent: `${song.bpm} BPM` }));
+      const meta = songMeta(song);
+      if (meta) {
+        load.append(Object.assign(document.createElement("span"), { className: "row-meta", textContent: meta }));
       }
       if (song.id === currentId) load.setAttribute("aria-current", "true");
       load.addEventListener("click", () => {
@@ -579,8 +643,11 @@ if (typeof document !== "undefined") {
     const set = setlists.find(entry => entry.id === currentSet?.id);
     if (!set) return;
     if (document.activeElement !== $("setlist-name")) $("setlist-name").value = set.name;
-    const titleOf = id => songs.find(song => song.id === id)?.title || "Untitled song";
+    const entries = set.songIds.map(id => songs.find(song => song.id === id));
     $("setlist-summary").textContent = set.songIds.length ? plural(set.songIds.length, "song") : "No songs yet";
+    const lengthSummary = $("setlist-length-summary");
+    lengthSummary.textContent = setlistLengthSummary(entries);
+    lengthSummary.hidden = !lengthSummary.textContent;
     $("setlist-play").disabled = !set.songIds.length;
     $("setlist-empty").hidden = set.songIds.length > 0;
     const list = $("setlist-songs");
@@ -592,23 +659,36 @@ if (typeof document !== "undefined") {
       // Keep focus on the moved song's matching control so repeated moves are easy.
       list.children[to]?.querySelector(from < to ? ".move-down" : ".move-up")?.focus();
     };
-    set.songIds.forEach((id, i) => {
-      const name = titleOf(id);
-      const tempo = songs.find(song => song.id === id)?.bpm;
-      const { item } = listRow(name, () => { location.hash = setRoute(set.id, i + 1); }, [
+    entries.forEach((song, i) => {
+      const name = song?.title || "Untitled song";
+      const { item, open } = listRow(name, () => { location.hash = setRoute(set.id, i + 1); }, [
         { text: "↑", label: `Move ${name} up`, className: "move-up", disabled: i === 0, onClick: () => move(i, i - 1) },
         { text: "↓", label: `Move ${name} down`, className: "move-down", disabled: i === set.songIds.length - 1, onClick: () => move(i, i + 1) },
         { text: "×", label: `Take ${name} out of this setlist`, onClick: () => {
           set.songIds.splice(i, 1); persist(); renderSetlist(); renderLibrary();
         } },
-      ], isBpm(tempo) ? `${tempo} BPM` : "");
-      item.querySelector(".song-load").prepend(Object.assign(document.createElement("span"), { className: "row-num", textContent: i + 1 }));
+      ], songMeta(song));
+      open.classList.add("song-detail-row");
+      open.prepend(Object.assign(document.createElement("span"), { className: "row-num", textContent: i + 1 }));
       list.append(item);
     });
+    renderSetlistPicker();
+  }
+
+  function setSetlistPickerOpen(open) {
+    $("setlist-add-panel").hidden = !open;
+    $("setlist-add").setAttribute("aria-expanded", String(open));
+    if (open) renderSetlistPicker();
+  }
+
+  function renderSetlistPicker() {
+    if ($("setlist-add-panel").hidden) return;
+    const set = setlists.find(entry => entry.id === currentSet?.id);
+    if (!set) return;
     const picker = $("setlist-picker");
     picker.replaceChildren();
     const filter = $("setlist-search").value.trim().toLocaleLowerCase();
-    const visible = byName(songs.filter(song => (song.title || "Untitled song").toLocaleLowerCase().includes(filter)), songTitle);
+    const visible = byName(songs.filter(song => songMatches(song, filter)), songTitle);
     $("setlist-picker-empty").hidden = visible.length > 0;
     $("setlist-picker-empty").textContent = songs.length ? "No songs match your search." : "Your library is empty. Add songs first.";
     for (const song of visible) {
@@ -733,9 +813,23 @@ if (typeof document !== "undefined") {
     renderFrame = requestAnimationFrame(render);
   }
 
-  title.addEventListener("input", () => { persist(); scheduleRender(); });
+  title.addEventListener("input", () => { Object.values(details).forEach(detailChanged); persist(); scheduleRender(); });
+  lengthInput.addEventListener("input", () => { detailChanged(details.length); persist(); });
+  genreInput.addEventListener("input", () => { detailChanged(details.genre); persist(); });
+  bpmField.addEventListener("input", () => detailChanged(details.bpm));
+  bpmField.addEventListener("change", () => {
+    if (bpmField.value.trim()) setBpm(Number(bpmField.value));
+    else { bpm = null; saveTempo(); updateTempoControls(); }
+    bpmField.value = bpm ?? "";
+    updateDetailControls();
+  });
   content.addEventListener("input", () => { persist(); scheduleRender(); });
-  minFont.addEventListener("input", () => { persist(); scheduleRender(); });
+  minFont.addEventListener("input", () => {
+    const song = songs.find(entry => entry.id === currentId);
+    if (song) song.minFont = Number(minFont.value);
+    else defaultMinFont = minFont.value;
+    persist(); scheduleRender();
+  });
   // Press once to step, hold to repeat.
   function stepperHold(button, step) {
     let delay = 0, repeat = 0;
@@ -752,18 +846,33 @@ if (typeof document !== "undefined") {
   stepperHold($("duration-up"), () => setDuration(duration + 15));
   $("save-song").addEventListener("click", () => {
     if (!content.value.length) { notify("Add some song text before saving.", true); return; }
-    const existing = songs.find(song => song.id === currentId);
-    if (existing) { existing.title = title.value; existing.content = content.value; }
-    else {
-      currentId = newId();
-      songs.unshift({ id: currentId, title: title.value, content: content.value, duration, ...tempoFields() });
+    const lengthSeconds = parseSongLength(lengthInput.value);
+    if (lengthInput.value.trim() && lengthSeconds === null) {
+      notify("Enter song length as minutes and seconds, like 4:18, or leave it blank.", true);
+      lengthInput.focus();
+      return;
     }
+    const existing = songs.find(song => song.id === currentId);
+    const song = existing || { id: newId(), duration, ...tempoFields() };
+    song.title = title.value;
+    song.content = content.value;
+    if (lengthSeconds === null) delete song.lengthSeconds;
+    else song.lengthSeconds = lengthSeconds;
+    lengthInput.value = lengthSeconds === null ? "" : formatSongLength(lengthSeconds);
+    const genre = genreInput.value.trim();
+    if (genre) song.genre = genre;
+    else delete song.genre;
+    genreInput.value = genre;
+    if (!existing) { currentId = song.id; songs.unshift(song); }
+    updateDetailControls();
     if (persist()) notify("Saved to your library.");
     renderLibrary();
   });
   $("new-song").addEventListener("click", () => {
     if (!mayReplace()) return;
     currentId = null; title.value = ""; content.value = ""; duration = 180; bpm = null; meter = "4/4";
+    minFont.value = defaultMinFont;
+    resetDetails();
     updateTempoControls(true);
     persist(); renderLibrary(); resetScroll(); scheduleRender(); title.focus();
   });
@@ -781,6 +890,8 @@ if (typeof document !== "undefined") {
   function openSong(song) {
     if (!mayReplace()) return false;
     currentId = null; title.value = song.title; content.value = song.content; duration = 180; bpm = null; meter = "4/4";
+    minFont.value = defaultMinFont;
+    resetDetails();
     stopMetronome(); updateTempoControls(true);
     const saved = persist();
     renderLibrary(); resetScroll(); scheduleRender();
@@ -869,10 +980,203 @@ if (typeof document !== "undefined") {
 
   function keepDownload() {
     const existing = songs.find(song => song.title === title.value && song.content === content.value);
-    if (existing) { currentId = existing.id; persist(); return "It was already in your library."; }
-    currentId = newId();
-    songs.unshift({ id: currentId, title: title.value, content: content.value, duration, ...tempoFields() });
-    return persist() ? "Saved to your library." : "It couldn't be saved automatically; storage may be full.";
+    const song = existing || { id: newId(), title: title.value, content: content.value, duration, ...tempoFields() };
+    currentId = song.id;
+    if (existing) {
+      minFont.value = isMinFont(song.minFont) ? song.minFont : defaultMinFont;
+      resetDetails(song);
+      // Its own tempo replaces the blank one openSong set.
+      bpm = isBpm(song.bpm) ? Number(song.bpm) : null;
+      meter = isMeter(song.meter) ? song.meter : "4/4";
+      updateTempoControls();
+    } else songs.unshift(song);
+    const saved = persist();
+    return { song, saved, note: saved ? (existing ? "It was already in your library." : "Saved to your library.")
+      : "It couldn't be saved automatically; storage may be full." };
+  }
+
+  const activeSong = () => songs.find(song => song.id === currentId);
+  const songMatches = (song, filter) => [song.title || "Untitled song", isGenre(song.genre) ? song.genre : ""]
+    .some(text => text.toLocaleLowerCase().includes(filter));
+
+  function updateDetailControls() {
+    for (const detail of Object.values(details)) {
+      detail.find.disabled = Boolean(detail.manual || detail.pending.has(activeSong()) || detail.input.value.trim());
+    }
+  }
+
+  function detailChanged(detail) {
+    detail.manual?.abort();
+    detail.manual = null;
+    const pending = detail.pending.get(activeSong());
+    if (pending) pending.edited = true;
+    detail.status.textContent = "";
+    updateDetailControls();
+  }
+
+  // BPM follows the metronome, which updateTempoControls refreshes.
+  function resetDetails(song = {}) {
+    for (const detail of Object.values(details)) {
+      detail.manual?.abort();
+      detail.manual = null;
+      detail.status.textContent = "";
+    }
+    lengthInput.value = isSongLength(song.lengthSeconds) ? formatSongLength(song.lengthSeconds) : "";
+    genreInput.value = isGenre(song.genre) ? song.genre : "";
+    updateDetailControls();
+  }
+
+  async function fetchDetail(detail, name, signal) {
+    const response = await fetch(`api/${detail.api}?q=${encodeURIComponent(name)}`, { cache: "no-store", signal });
+    if (!response.headers.get("content-type")?.includes("application/json")) {
+      throw new Error(`The local app did not return a ${detail.name}. You can enter it by hand.`);
+    }
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || `The ${detail.name} lookup failed (${response.status}).`);
+    const value = data[detail.reply] ?? null;
+    if (value === null || detail.valid(value)) return value;
+    throw new Error(`The server returned an invalid ${detail.name}.`);
+  }
+
+  for (const detail of Object.values(details)) {
+    detail.find.addEventListener("click", async () => {
+      if (detail.find.disabled) return;
+      const request = new AbortController();
+      detail.manual = request;
+      detail.status.textContent = "Looking up…";
+      updateDetailControls();
+      try {
+        const value = await fetchDetail(detail, title.value, request.signal);
+        if (detail.manual !== request) return;
+        if (value === null) {
+          detail.status.textContent = detail === details.bpm ? "No clear match. Try the metronome’s list." : "Not found. Enter it by hand.";
+        } else {
+          detail.fill(value);
+          if (detail === details.bpm) saveTempo(); else persist();
+          detail.status.textContent = detail === details.bpm ? "Found and saved." : "Found. Save to keep it.";
+        }
+      } catch (error) {
+        if (detail.manual === request) detail.status.textContent = error instanceof TypeError ? "Couldn’t reach the local app." : error.message;
+      } finally {
+        if (detail.manual === request) {
+          detail.manual = null;
+          updateDetailControls();
+        }
+      }
+    });
+  }
+
+  // After a download, look up whatever the song is missing. Failures are only
+  // a notice, and anything the user edits meanwhile wins.
+  async function fillDownloadedDetails(song, lookupTitle) {
+    const name = song.title;
+    const missing = Object.values(details).filter(detail => !detail.valid(song[detail.field]) && !detail.pending.has(song));
+    const outcomes = await Promise.all(missing.map(async detail => {
+      const pending = { edited: false };
+      const canApply = () => songs.includes(song) && song.title === name && !detail.valid(song[detail.field]) && !pending.edited;
+      detail.pending.set(song, pending);
+      if (song.id === currentId) detail.status.textContent = "Looking up…";
+      updateDetailControls();
+      try {
+        const value = await fetchDetail(detail, lookupTitle);
+        if (!canApply()) return { applied: false };
+        if (value === null) return { missed: detail.name };
+        song[detail.field] = value;
+        if (song.id === currentId) detail.fill(value);
+        return { applied: true };
+      } catch (error) {
+        console.warn(`Couldn’t look up ${detail.name}:`, error);
+        return canApply() ? { missed: detail.name } : { applied: false };
+      } finally {
+        detail.pending.delete(song);
+        if (song.id === currentId && !pending.edited) detail.status.textContent = "";
+        updateDetailControls();
+      }
+    }));
+    if (outcomes.some(outcome => outcome.applied) && persist()) {
+      renderLibrary();
+      if (viewMode === "set") renderSetlist();
+    }
+    const missed = outcomes.map(outcome => outcome.missed).filter(Boolean);
+    if (missed.length) {
+      const list = missed.length > 1 ? `${missed.slice(0, -1).join(", ")} or ${missed.at(-1)}` : missed[0];
+      notify(`Song saved, but couldn’t find its ${list}. You can add ${missed.length > 1 ? "them" : "it"} by hand.`);
+    }
+  }
+
+  function setMetadataProgress(text = "") {
+    $("metadata-progress-text").textContent = text;
+    $("metadata-progress").hidden = !text;
+  }
+
+  async function fillMissingDetails(targetSongs) {
+    if (!lookupAvailable || metadataBatch) return;
+    const uniqueSongs = [...new Map(targetSongs.map(song => [song.id, song])).values()]
+      .filter(song => songs.includes(song) && Object.values(details).some(detail => !detail.valid(song[detail.field])));
+    if (!uniqueSongs.length) {
+      notify("All songs in this selection already have details.");
+      return;
+    }
+
+    const controller = new AbortController();
+    metadataBatch = controller;
+    $("fill-library-details").disabled = true;
+    $("fill-setlist-details").disabled = true;
+    let filled = 0, processed = 0, saveFailed = false;
+    try {
+      for (const [index, song] of uniqueSongs.entries()) {
+        if (controller.signal.aborted) break;
+        const name = song.title;
+        setMetadataProgress(`Looking up details · ${index + 1} of ${uniqueSongs.length}: ${name || "Untitled song"}`);
+        const missing = Object.values(details).filter(detail =>
+          !detail.valid(song[detail.field]) &&
+          !detail.pending.has(song) &&
+          !(song.id === currentId && detail.manual));
+        const outcomes = await Promise.all(missing.map(async detail => {
+          const pending = { edited: false };
+          detail.pending.set(song, pending);
+          try {
+            const value = await fetchDetail(detail, name, controller.signal);
+            if (value === null || controller.signal.aborted || !songs.includes(song) ||
+              song.title !== name || detail.valid(song[detail.field]) || pending.edited) return false;
+            song[detail.field] = value;
+            if (song.id === currentId) detail.fill(value);
+            return true;
+          } catch (error) {
+            if (!controller.signal.aborted && error.name !== "AbortError") {
+              console.warn(`Couldn’t look up ${detail.name}:`, error);
+            }
+            return false;
+          } finally {
+            if (detail.pending.get(song) === pending) detail.pending.delete(song);
+            if (song.id === currentId && !pending.edited) detail.status.textContent = "";
+            updateDetailControls();
+          }
+        }));
+        const songFilled = outcomes.filter(Boolean).length;
+        filled += songFilled;
+        processed++;
+        if (songFilled) {
+          if (!persist()) {
+            saveFailed = true;
+            break;
+          }
+          renderLibrary();
+          if (viewMode === "set") renderSetlist();
+        }
+      }
+    } finally {
+      const cancelled = controller.signal.aborted;
+      metadataBatch = null;
+      setMetadataProgress();
+      $("fill-library-details").disabled = false;
+      $("fill-setlist-details").disabled = false;
+      const remaining = uniqueSongs.reduce((count, song) =>
+        count + Object.values(details).filter(detail => !detail.valid(song[detail.field])).length, 0);
+      if (!saveFailed) {
+        notify(`Found ${plural(filled, "detail")} across ${plural(processed, "song")}.${remaining ? ` ${plural(remaining, "detail")} still missing.` : " All details are filled."}${cancelled ? " Cancelled." : ""}`);
+      }
+    }
   }
 
   $("download-form").addEventListener("submit", async event => {
@@ -923,10 +1227,10 @@ if (typeof document !== "undefined") {
         : await readPdf(new File([Uint8Array.from(atob(result.pdf), char => char.charCodeAt(0))], `${result.title}.pdf`, { type: "application/pdf" }));
       if (request !== fileRequest) return;
       if (!openSong(song)) { progressFinish("done", "Download kept aside", "The current unsaved text was kept."); return; }
-      const note = keepDownload();
+      const kept = keepDownload();
       renderLibrary();
-      progressFinish("done", `Ready: ${song.title}`, note);
-      view.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      progressFinish("done", `Ready: ${song.title}`, kept.note);
+      if (kept.saved) void fillDownloadedDetails(kept.song, result.title);
       setTimeout(() => { if (!download && request === fileRequest) $("download-progress").hidden = true; }, 4000);
     } catch (error) {
       if (error.name === "AbortError") { $("download-progress").hidden = true; notify("Download cancelled."); return; }
@@ -946,6 +1250,7 @@ if (typeof document !== "undefined") {
   function showWebOnlyNotice() {
     $("workspace-intro").textContent = "Import or paste a song. It's saved to your library on this device.";
     $("bpm-offline-note").hidden = false;
+    $("song-details-web-note").hidden = false;
     let dismissed = false;
     try { dismissed = localStorage.getItem(NOTICE_KEY) === "1"; } catch {}
     $("web-notice").hidden = dismissed;
@@ -965,8 +1270,13 @@ if (typeof document !== "undefined") {
     : fetch("api/status", { cache: "no-store" }).then(response => response.ok ? response.json() : null).catch(() => null)
   ).then(data => {
     if (!data) return showWebOnlyNotice();
+    lookupAvailable = true;
     $("download-form").hidden = false;
     $("bpm-lookup").hidden = false;
+    $("fill-library-details").hidden = homeTab !== "songs";
+    $("fill-setlist-details").hidden = viewMode !== "set";
+    for (const detail of Object.values(details)) detail.find.hidden = false;
+    updateDetailControls();
     if (!data.ugpdf) {
       $("download-button").disabled = true;
       $("download-status").classList.add("download-warning");
@@ -985,6 +1295,8 @@ if (typeof document !== "undefined") {
     if (song) {
       if (bpm) song.bpm = bpm; else delete song.bpm;
       if (meter !== "4/4") song.meter = meter; else delete song.meter;
+      const pending = details.bpm.pending.get(song);
+      if (pending) pending.edited = true;
     }
     persist();
   }
@@ -1002,9 +1314,11 @@ if (typeof document !== "undefined") {
     $("metro-button").setAttribute("aria-label", `Metronome, ${shown} BPM${metro ? ", playing" : ""}`);
     $("metro-button").classList.toggle("is-unset", !bpm);
     if (document.activeElement !== $("bpm-input")) $("bpm-input").value = shown;
+    if (document.activeElement !== bpmField) bpmField.value = bpm ?? "";
+    updateDetailControls();
     document.querySelectorAll('input[name="meter"]').forEach(input => { input.checked = input.value === meter; });
     $("count-in").checked = countIn;
-    const running = Boolean(metro) && !metro.countInOnly;
+    const running = Boolean(metro) && !metro.startedForCountIn;
     $("metro-start").textContent = running ? "■ Stop metronome" : "▶ Start metronome";
     $("metro-button").classList.toggle("is-running", Boolean(metro));
     const beats = $("metro-beats");
@@ -1033,9 +1347,12 @@ if (typeof document !== "undefined") {
           // The count-in bar is done: scrolling starts on this downbeat.
           const at = metro.next;
           metro.countIn = null;
-          metro.scrollTimer = setTimeout(() => { countingIn = false; startScroll(); if (metro?.countInOnly) stopMetronome(); },
-            Math.max(0, (at - audio.currentTime) * 1000));
-          if (metro.countInOnly) { clearInterval(metro.timer); return; }
+          metro.scrollTimer = setTimeout(() => {
+            countingIn = false;
+            metro.startedForCountIn = false;
+            startScroll();
+            updateTempoControls();
+          }, Math.max(0, (at - audio.currentTime) * 1000));
         } else metro.countIn--;
       }
       playClick(metro.next, clickAccent(meter, metro.click));
@@ -1063,13 +1380,13 @@ if (typeof document !== "undefined") {
     pulseFrame = requestAnimationFrame(showPulse);
   }
 
-  function startMetronome({ countInOnly = false } = {}) {
+  function startMetronome({ startedForCountIn = false } = {}) {
     const AudioContextClass = window.AudioContext || window.webkitAudioContext;
     if (!AudioContextClass) { notify("Sound is not available in this browser.", true); return false; }
     audio ||= new AudioContextClass();
     // Browsers only allow sound after a user gesture, which is where this runs.
     audio.resume?.().catch(() => {});
-    metro = { next: audio.currentTime + 0.06, click: 0, countIn: null, countInOnly, pulses: [], shown: null, scrollTimer: 0, timer: 0 };
+    metro = { next: audio.currentTime + 0.06, click: 0, countIn: startedForCountIn ? 1 : null, startedForCountIn, pulses: [], shown: null, scrollTimer: 0, timer: 0 };
     metro.timer = setInterval(schedule, 25);
     schedule();
     cancelAnimationFrame(pulseFrame);
@@ -1093,24 +1410,19 @@ if (typeof document !== "undefined") {
   }
 
   function toggleMetronome() {
-    if (metro && !metro.countInOnly) stopMetronome();
-    else {
-      if (metro) {
-        // The count-in may already have stopped scheduling clicks.
-        metro.countInOnly = false;
-        clearInterval(metro.timer);
-        metro.timer = setInterval(schedule, 25);
-      } else startMetronome();
+    if (!metro) startMetronome();
+    else if (metro.startedForCountIn) {
+      metro.startedForCountIn = false;
       updateTempoControls();
-    }
+    } else stopMetronome();
   }
 
   // One bar of clicks, then scrolling starts on the next downbeat. With the
   // metronome already running, the count-in rides on its beat and it keeps going.
   function beginCountIn() {
-    if (!metro && !startMetronome({ countInOnly: true })) { startScroll(); return; }
     // A bar already under way finishes first, then one full bar is counted.
-    metro.countIn = 1;
+    if (metro) metro.countIn = 1;
+    else if (!startMetronome({ startedForCountIn: true })) { startScroll(); return; }
     countingIn = true;
     showCountIn();
   }
@@ -1120,7 +1432,7 @@ if (typeof document !== "undefined") {
     if (metro) {
       clearTimeout(metro.scrollTimer);
       metro.countIn = null;
-      if (metro.countInOnly) stopMetronome();
+      if (metro.startedForCountIn) stopMetronome();
     }
     pause();
   }
@@ -1236,7 +1548,7 @@ if (typeof document !== "undefined") {
   });
   $("backup-button").addEventListener("click", () => {
     closeMenu();
-    const backup = buildBackup(songs, { minFont: minFont.value }, setlists);
+    const backup = buildBackup(songs, { minFont: defaultMinFont }, setlists);
     const link = document.createElement("a");
     link.href = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" }));
     link.download = `songbook-backup-${new Date().toISOString().slice(0, 10)}.json`;
@@ -1256,7 +1568,11 @@ if (typeof document !== "undefined") {
       const backup = parseBackup(await file.text());
       const merged = mergeBackup({ songs, setlists }, backup, newId);
       songs = merged.songs; setlists = merged.setlists;
-      if (backup.settings.minFont) minFont.value = backup.settings.minFont;
+      if (backup.settings.minFont) {
+        defaultMinFont = backup.settings.minFont;
+        const song = songs.find(entry => entry.id === currentId);
+        if (!isMinFont(song?.minFont)) minFont.value = defaultMinFont;
+      }
       persist(); renderLibrary(); scheduleRender();
       notify(`Restored ${plural(merged.addedSongs, "song")}${merged.addedSets ? ` and ${plural(merged.addedSets, "setlist")}` : ""}${merged.skippedSongs ? ` (${merged.skippedSongs} already in your library)` : ""}.`);
     } catch (error) {
@@ -1282,12 +1598,31 @@ if (typeof document !== "undefined") {
     persist();
     document.title = `${set.name || "Untitled setlist"} – Songbook Screen`;
   });
-  $("setlist-search").addEventListener("input", renderSetlist);
-  $("setlist-play").addEventListener("click", () => { if (currentSet) location.hash = setRoute(currentSet.id, 1); });
+  $("setlist-add").addEventListener("click", () => setSetlistPickerOpen($("setlist-add-panel").hidden));
+  $("setlist-search").addEventListener("input", renderSetlistPicker);
+  $("setlist-play").addEventListener("click", () => {
+    const set = setlists.find(entry => entry.id === currentSet?.id);
+    const song = songs.find(entry => entry.id === set?.songIds[0]);
+    if (!song || !loadSong(song)) return;
+    location.hash = setRoute(set.id, 1);
+    if (!document.fullscreenElement) {
+      if (document.documentElement.requestFullscreen) {
+        document.documentElement.requestFullscreen().catch(() => notify("Full screen is not available here.", true));
+      } else {
+        notify("Full screen is not available here.", true);
+      }
+    }
+  });
   $("setlist-delete").addEventListener("click", () => {
     const set = setlists.find(entry => entry.id === currentSet?.id);
     if (set && deleteSetlist(set)) location.hash = "#/sets";
   });
+  $("fill-library-details").addEventListener("click", () => void fillMissingDetails(songs));
+  $("fill-setlist-details").addEventListener("click", () => {
+    const set = setlists.find(entry => entry.id === currentSet?.id);
+    if (set) void fillMissingDetails(set.songIds.map(id => songs.find(song => song.id === id)).filter(Boolean));
+  });
+  $("metadata-cancel").addEventListener("click", () => metadataBatch?.abort());
   $("setlist-prev").addEventListener("click", () => stepSetlist(-1));
   $("setlist-next").addEventListener("click", () => stepSetlist(1));
   $("edit-current").addEventListener("click", () => { location.hash = "#/add"; });

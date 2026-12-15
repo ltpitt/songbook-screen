@@ -24,8 +24,8 @@ and standard fonts) are cached together. Saved songs, setlists, drafts and
 settings remain on the device; local TXT, JSON and text-based PDF imports,
 reading, scrolling, metronome, backup and restore work offline.
 
-GitHub Pages is static hosting: **Download from Ultimate Guitar** and **Find
-BPM online** require the optional local Node server and are not offered on the
+GitHub Pages is static hosting: **Download from Ultimate Guitar**, **Find BPM
+online** and the **Find** buttons for song details require the optional local Node server and are not offered on the
 public site. You can still import files or paste songs there; the Add song
 screen shows a short notice about this (dismiss it with **Got it**). Scanned PDFs
 need OCR elsewhere; PDF text layout may need editing. Full-screen and
@@ -127,15 +127,22 @@ offline support).
 ## Download a song
 
 The app opens on your library: pick a song to read it full screen, or use the
-search box to filter. Choose **Add song** to download, import, or paste a new
+search box to filter by title or genre. Choose **Add song** to download, import, or paste a new
 one; **‹ Library** (or Escape) takes you back. Every view has its own address
 (`#/`, `#/sets`, `#/add`, `#/song/<id>`, `#/set/<id>`, `#/set/<id>/<n>`), so
 you can bookmark a song or a setlist and the browser's back button works.
 
 Songs and setlists are listed A–Z (ignoring a leading "The"); songs inside a
 setlist keep the order you set. In full screen the song title stays as a small
-label in the top-right corner. Songs with a saved tempo show it next to their
-title (for example `120 BPM`) in the library and in setlists.
+label in the top-right corner. The library and setlists show any saved genre,
+BPM and recording length with each song (for example `Britpop · 87 BPM · 4:18`).
+
+The song editor has optional **Song details**: **Length** (such as `4:18`),
+**Genre** and **BPM**. Length and genre are kept when you choose **Save to
+library**. BPM is the same value as the metronome tempo and is saved as soon as
+you change it. All three travel in backups. Setlists show estimated music time
+for songs with a length and count any entries without one. The estimate
+excludes breaks, tuning and talking, and length is separate from scroll time.
 
 When the app is served by `npm start` and
 [ugpdf](https://github.com/ltpitt/ultimateguitar-tab-to-pdf) is installed, the
@@ -144,13 +151,40 @@ such as `wonderwall oasis`, optionally pick a tab type, and choose
 **Download**. The
 server runs `ugpdf`, which fetches the song as plain text (with ugpdf 1.1+;
 older versions produce a PDF that the app converts back to text). The song
-opens in the reader and is saved to
-your library, so it's there next time without downloading again (your library
-lives in the browser's storage on this device, also offline). A progress panel
+is saved to your library on this device and is available offline. When the
+download finishes, scroll down to the reader when you're ready. A progress panel
 shows each step as it happens: searching,
 the tab that was picked, and getting the song. You can cancel at any
 point. Downloads take about 10–20 seconds. When Ultimate Guitar doesn't
 respond, the server retries on its own, up to three attempts in total.
+
+After saving a download, the local app looks up any missing song details
+online, using the artist and song title (never the song text):
+
+- **Length**: Deezer, SongBPM and MusicBrainz must agree within 5 seconds.
+- **Genre**: the artist's most-voted genre on MusicBrainz, or else the album
+  genre on Deezer. It describes the artist, so it can be broad.
+- **BPM**: SongBPM and Deezer must both list the exact artist and title and
+  agree within 2 BPM, or one must be half or double the other (87 and 174
+  count as agreeing; the slower value is used). If either source has no tempo,
+  or they disagree, the field stays blank; pick a tempo under **Find BPM
+  online** in the metronome. If the click feels twice as fast or slow, use ½ or
+  ×2 there.
+
+Details that can't be found stay blank and one message lists them; the song is
+saved either way. Values you already have or type while the lookup runs are
+never replaced. On the local app, each empty field has a **Find** button to
+retry, which also works for an imported or pasted song with a title like
+`Oasis – Wonderwall`. On GitHub Pages, enter details by hand; saved details and
+setlist estimates also work offline.
+
+On the local app, **Fill missing details** at the top of the library's **Songs** tab
+looks up missing length, genre and BPM for every song. The same button at the
+top of a setlist checks only the songs in that setlist.
+Both actions show the current song and its position in the batch while a
+small activity ring spins. Choose **Cancel** to stop; existing values and
+details already found are kept. Unavailable details remain blank. These
+lookups need an internet connection and are not available on GitHub Pages.
 
 If `ugpdf` is not on `PATH`, point the server at it:
 
@@ -169,7 +203,9 @@ used offline.
 2. Check the text and spacing, then save it to the library if you want to keep
    it. Pick the song from the library to read it full screen; **Edit song**
    brings it back into the editor.
-3. Set the minimum text size. The reader tries larger sizes and columns first;
+3. Set the minimum text size. Each saved song remembers its own setting; songs
+   without one use the existing default. These settings are included in backups.
+   The reader tries larger sizes and columns first;
    if the song cannot fit at that minimum, it switches to a scrollable view.
    There, long lines wrap to the screen — chord lines break together with
    their lyrics so chords stay above the right words — while guitar tab lines
@@ -188,8 +224,8 @@ used offline.
    of each bar is accented, and a dot on the button flashes in time, so you
    can follow it with the sound off. Each song remembers its tempo and time
    signature. With **Automatic metronome count-in** on, press **Start
-   scrolling** to hear a bar of clicks before the song moves; the play button
-   counts the beats.
+   scrolling** to hear a bar of clicks before the song moves. The play button
+   counts the beats, and the metronome keeps playing as the song scrolls.
    M starts or stops the metronome. It stops when you leave the song or
    switch to another app.
 
@@ -202,14 +238,17 @@ used offline.
 ## Play a setlist
 
 Switch the library to **Setlists** and choose **New setlist** to line up songs
-for a gig or rehearsal. Name it, add songs from your library (the same song can
-appear more than once), reorder them with ↑ and ↓, and take them out with ×.
+for a gig or rehearsal. Name it, then choose **Add songs** to open the library
+picker. The same song can appear more than once. Choose **Add songs** again
+to hide the picker, use ↑ and ↓ to reorder songs, and × to remove them.
 A setlist only points at your library songs, so editing a song updates it
 everywhere, and deleting a song from the library also takes it out of its
 setlists.
 
-**Play setlist** (or picking any song in it) opens the reader with **‹ ›**
-buttons and the position and next song ("2 / 12 · Next: Wonderwall"). The
+**Play setlist** opens the first song and requests full screen where the browser
+supports it. If full screen is unavailable, the reader still opens normally.
+Picking a song opens it without requesting full screen. The reader has **‹ ›**
+buttons and shows the position and next song ("2 / 12 · Next: Wonderwall"). The
 arrow keys or Page Up/Page Down move between songs too, so a Bluetooth page-turner
 pedal works hands-free. Changing songs pauses scrolling; start the next one
 when you're ready. **‹ Setlist** or Escape takes you back to the list.

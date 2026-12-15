@@ -3,7 +3,7 @@ import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { bpmQuery, createSongbookServer, parseSongBpm, parseUgpdfLine } from "../server.mjs";
+import { agreedBpm, bpmQuery, createSongbookServer, parseSongBpm, parseUgpdfLine } from "../server.mjs";
 
 let directory, server, base, pdfServer, pdfBase;
 
@@ -151,4 +151,93 @@ test("BPM lookup merges both sources, skips unknown tempos and survives a failin
     const data = await (await fetch(`http://127.0.0.1:${broken.address().port}/api/bpm?q=x`)).json();
     assert.deepEqual(data.results, []);
   } finally { broken.close(); }
+});
+
+test("length lookup tries all sources, excludes different recordings and tolerates provider failures", async t => {
+  const calls = new Set();
+  let mode = "fallback";
+  const lookup = createSongbookServer({ musicBrainzDelay: 0, fetch: async url => {
+    const host = new URL(url).hostname;
+    calls.add(host);
+    if (mode === "offline") return new Response(null, { status: 503 });
+    if (host === "api.deezer.com") {
+      if (mode === "fallback") return new Response(null, { status: 503 });
+      return Response.json({ data: [{ title: "Wonderwall", artist: { name: "Oasis" }, duration: 311 }] });
+    }
+    if (host === "musicbrainz.org") return Response.json({ recordings: [
+      { title: "Wonderwall", disambiguation: "live", "artist-credit": [{ name: "Oasis" }], length: 199000 },
+      { title: "Wonderwall", "artist-credit": [{ name: "Oasis" }], length: 258000 },
+    ] });
+    return new Response(`<a href="/@oasis/wonderwall"><p>Oasis</p><p>Wonderwall</p><span>Duration</span> <span>4:19</span></a>
+      <a href="/@cover/wonderwall"><p>Cover artist</p><p>Wonderwall</p><span>Duration</span> <span>3:15</span></a>
+      <a href="/@oasis/wonderwall-live"><p>Oasis</p><p>Wonderwall (Live)</p><span>Duration</span> <span>4:40</span></a>`);
+  } });
+  await new Promise(resolve => lookup.listen(0, "127.0.0.1", resolve));
+  t.after(() => lookup.close());
+  const url = `http://127.0.0.1:${lookup.address().port}/api/song-length`;
+  const query = `${url}?q=${encodeURIComponent("Oasis – Wonderwall (ver 3)")}`;
+  assert.equal((await fetch(`${url}?q=Wonderwall`)).status, 400);
+  assert.equal(calls.size, 0);
+  assert.deepEqual(await (await fetch(query)).json(), { lengthSeconds: 259 });
+  assert.deepEqual(calls, new Set(["api.deezer.com", "songbpm.com", "musicbrainz.org"]));
+  mode = "conflict";
+  assert.deepEqual(await (await fetch(query)).json(), { lengthSeconds: null });
+  mode = "offline";
+  assert.equal((await fetch(query)).status, 502);
+});
+
+test("a BPM is only suggested when SongBPM and Deezer agree, allowing half or double time", async t => {
+  const songBpm = bpm => ({ source: "SongBPM", artist: "Oasis", title: "Wonderwall", bpm });
+  const deezer = bpm => ({ source: "Deezer", artist: "oasis ", title: "Wonderwall", bpm });
+  const cover = { source: "Deezer", artist: "Cover band", title: "Wonderwall", bpm: 120 };
+  assert.equal(agreedBpm([songBpm(87), deezer(88), cover], "Oasis", "Wonderwall"), 88);
+  assert.equal(agreedBpm([songBpm(175), deezer(87)], "Oasis", "Wonderwall"), 87);
+  assert.equal(agreedBpm([songBpm(87), deezer(173)], "Oasis", "Wonderwall"), 87);
+  assert.equal(agreedBpm([songBpm(87), deezer(120)], "Oasis", "Wonderwall"), null);
+  assert.equal(agreedBpm([songBpm(87), cover], "Oasis", "Wonderwall"), null, "one source alone is not enough");
+  assert.equal(agreedBpm([songBpm(87), songBpm(88)], "Oasis", "Wonderwall"), null, "two rows from one source are not agreement");
+  assert.equal(agreedBpm([songBpm(87), deezer(87)], "Oasis", "Champagne Supernova"), null);
+
+  let deezerBpm = 0;
+  const lookup = createSongbookServer({ fetch: async url => {
+    if (url.startsWith("https://songbpm.com")) {
+      return new Response('<a href="/@oasis/wonderwall"><p>Oasis</p><p>Wonderwall</p><span>BPM</span> <span>175</span></a>');
+    }
+    if (url.includes("/search?")) return Response.json({ data: [{ id: 1 }] });
+    return Response.json({ title: "Wonderwall", artist: { name: "Oasis" }, bpm: deezerBpm });
+  } });
+  await new Promise(resolve => lookup.listen(0, "127.0.0.1", resolve));
+  t.after(() => lookup.close());
+  const url = `http://127.0.0.1:${lookup.address().port}/api/bpm?q=`;
+  const suggested = async query => (await (await fetch(url + encodeURIComponent(query))).json()).suggested;
+  assert.equal(await suggested("Oasis – Wonderwall (ver 3)"), null, "Deezer has no tempo");
+  deezerBpm = 87.4;
+  assert.equal(await suggested("Oasis – Wonderwall (ver 3)"), 87);
+  assert.equal(await suggested("Wonderwall"), null);
+});
+
+test("genre lookup prefers the artist's MusicBrainz genre, falls back to Deezer and tolerates failures", async t => {
+  let mode = "musicbrainz";
+  const lookup = createSongbookServer({ musicBrainzDelay: 0, fetch: async url => {
+    if (mode === "offline") return new Response(null, { status: 503 });
+    if (url.includes("musicbrainz.org/ws/2/artist/?")) return Response.json({ artists: mode === "musicbrainz"
+      ? [{ id: "a1", name: "Oasis" }, { id: "a2", name: "Oasis" }] : [{ id: "a3", name: "Oasis tribute" }] });
+    if (url.includes("musicbrainz.org/ws/2/artist/a1")) return Response.json({ genres: [{ name: "rock", count: 8 }, { name: "britpop", count: 18 }] });
+    if (url.includes("/search?")) return Response.json({ data: [
+      { title: "Wonderwall", artist: { name: "Cover band" }, album: { id: 9 } },
+      { title: "Wonderwall", artist: { name: "Oasis" }, album: { id: 7 } },
+    ] });
+    if (url.endsWith("/album/7")) return Response.json({ genres: { data: [{ name: "Alternative" }, { name: "Rock" }] } });
+    return new Response(null, { status: 404 });
+  } });
+  await new Promise(resolve => lookup.listen(0, "127.0.0.1", resolve));
+  t.after(() => lookup.close());
+  const url = `http://127.0.0.1:${lookup.address().port}/api/genre`;
+  const query = `${url}?q=${encodeURIComponent("Oasis – Wonderwall (ver 3)")}`;
+  assert.equal((await fetch(`${url}?q=Wonderwall`)).status, 400);
+  assert.deepEqual(await (await fetch(query)).json(), { genre: "Britpop" });
+  mode = "deezer";
+  assert.deepEqual(await (await fetch(query)).json(), { genre: "Alternative" });
+  mode = "offline";
+  assert.equal((await fetch(query)).status, 502);
 });

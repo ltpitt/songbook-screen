@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chooseLayout, splitColumns, scrollPosition, parseSongFile, wrapSong, wrapChordPair, wrapLine, expandTabs, isTabLine, buildBackup, parseBackup, mergeBackup, clickInterval, clickAccent, tapTempo, byName } from "./app.js";
+import { chooseLayout, splitColumns, scrollPosition, parseSongFile, wrapSong, wrapChordPair, wrapLine, expandTabs, isTabLine, buildBackup, parseBackup, mergeBackup, clickInterval, clickAccent, tapTempo, byName, parseSongLength, setlistLengthSummary, songMeta } from "./app.js";
 
 test("fitting chooses the largest readable size and keeps columns in reading order", () => {
   const lines = ["A", "", "  B", "C", "D", "E"];
@@ -141,6 +141,18 @@ test("song tempo and meter travel in backups; invalid values are dropped", () =>
   assert.deepEqual(mergeBackup({ songs: [], setlists: [] }, parsed, () => "id").songs[0], { id: "id", title: "A", content: "x", bpm: 120, meter: "3/4" });
 });
 
+test("per-song minimum text sizes survive backups; invalid and missing sizes fall back", () => {
+  const backup = buildBackup([
+    { title: "A", content: "x", minFont: 22 },
+    { title: "B", content: "y", minFont: 29 },
+    { title: "C", content: "z" },
+  ], { minFont: 16 });
+  const parsed = parseBackup(JSON.stringify(backup));
+  assert.deepEqual(parsed.songs.map(song => song.minFont), [22, undefined, undefined]);
+  assert.equal(parsed.settings.minFont, "16");
+  assert.equal(mergeBackup({ songs: [], setlists: [] }, parsed, () => "id").songs[0].minFont, 22);
+});
+
 test("metronome clicks: 6/8 counts dotted quarters as three eighths, accents mark the bar", () => {
   assert.equal(clickInterval(120, "4/4"), 0.5);
   assert.equal(clickInterval(60, "6/8"), 1 / 3);
@@ -155,6 +167,38 @@ test("tap tempo averages recent taps and starts over after a pause", () => {
   assert.equal(tapTempo([0, 5000]), null);
   assert.equal(tapTempo([0, 50]), 300);
   assert.equal(tapTempo(Array.from({ length: 20 }, (_, i) => i < 12 ? i * 1000 : 11000 + (i - 11) * 500)), 120);
+});
+
+test("song lengths accept m:ss, travel in backups and don't replace scroll time", () => {
+  const lengthSeconds = parseSongLength(" 4:18 ");
+  assert.equal(lengthSeconds, 258);
+  for (const text of ["", "4", "4:60", "4:1", "0:00", "-4:18"]) assert.equal(parseSongLength(text), null);
+  const backup = buildBackup([{ title: "One", content: "Am", duration: 180, lengthSeconds }], { minFont: 16 });
+  backup.songs.push({ title: "Two", content: "C", lengthSeconds: "240" });
+  const parsed = parseBackup(JSON.stringify(backup));
+  const merged = mergeBackup({ songs: [], setlists: [] }, parsed, () => crypto.randomUUID());
+  assert.deepEqual(merged.songs.map(song => [song.duration, song.lengthSeconds]), [[180, 258], [undefined, undefined]]);
+});
+
+test("backups keep a song's genre, trimmed, and drop invalid ones", () => {
+  const backup = buildBackup([{ title: "One", content: "Am", genre: "Britpop" }], { minFont: 16 });
+  backup.songs.push({ title: "Two", content: "C", genre: "  Indie Rock " }, { title: "Three", content: "G", genre: "x".repeat(61) },
+    { title: "Four", content: "D", genre: 7 });
+  assert.deepEqual(parseBackup(JSON.stringify(backup)).songs.map(song => song.genre), ["Britpop", "Indie Rock", undefined, undefined]);
+});
+
+test("setlist estimates count repeated songs but never use scroll time for missing lengths", () => {
+  const song = { lengthSeconds: 258 };
+  assert.equal(setlistLengthSummary([song, { duration: 180 }, song]), "Estimated music: 8:36 · 1 song without a length");
+  assert.equal(setlistLengthSummary([{}, {}]), "2 songs without a length");
+  assert.equal(setlistLengthSummary([]), "");
+});
+
+test("song rows show recording length alongside genre and BPM only when available", () => {
+  assert.equal(songMeta({ genre: "Rock", bpm: 87, lengthSeconds: 245 }), "Rock · 87 BPM · 4:05");
+  assert.equal(songMeta({ lengthSeconds: 65 }), "1:05");
+  assert.equal(songMeta({ bpm: 90, duration: 180, lengthSeconds: 0 }), "90 BPM");
+  assert.equal(songMeta({ duration: 180 }), "");
 });
 
 test("lists sort A–Z ignoring case, accents and a leading The, without touching the original", () => {

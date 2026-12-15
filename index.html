@@ -36,29 +36,41 @@
     </header>
 
     <main>
+      <div id="metadata-progress" class="metadata-progress" hidden>
+        <span id="metadata-progress-text" role="status"></span>
+        <button id="metadata-cancel" class="button secondary" type="button">Cancel</button>
+      </div>
       <section id="home" class="workspace" aria-labelledby="library-title">
         <div class="workspace-heading">
           <div><p class="eyebrow">YOUR SONGBOOK</p><h1 id="library-title">Your library</h1><p id="offline-status" class="muted small" role="status">Checking offline support…</p></div>
-          <button id="add-song" class="button primary" type="button"><span aria-hidden="true">+</span> Add song</button>
-          <button id="new-setlist" class="button primary" type="button"><span aria-hidden="true">+</span> New setlist</button>
+          <div class="heading-actions">
+            <button id="fill-library-details" class="button secondary" type="button" hidden>Fill missing details</button>
+            <button id="add-song" class="button primary" type="button"><span aria-hidden="true">+</span> Add song</button>
+            <button id="new-setlist" class="button primary" type="button"><span aria-hidden="true">+</span> New setlist</button>
+          </div>
         </div>
         <nav class="library-tabs" aria-label="Library sections"><a id="tab-songs" href="#/">Songs <span id="library-count" class="count">0</span></a><a id="tab-sets" href="#/sets">Setlists <span id="setlist-count" class="count">0</span></a></nav>
-        <input id="library-search" class="library-search" type="search" placeholder="Search your songs…" autocomplete="off" aria-label="Search your songs">
+        <input id="library-search" class="library-search" type="search" placeholder="Search songs or genres…" autocomplete="off" aria-label="Search songs or genres">
         <ul id="library-list" class="library-list"></ul>
         <p id="library-empty" class="empty-library">No songs yet. Choose “Add song” to download or import your first one.</p>
       </section>
 
       <section id="setlist" class="workspace" aria-label="Setlist">
         <div class="workspace-heading">
-          <div class="setlist-name"><p class="eyebrow">SETLIST</p><label class="visually-hidden" for="setlist-name">Setlist name</label><input id="setlist-name" type="text" placeholder="Untitled setlist" maxlength="200" autocomplete="off"><p id="setlist-summary" class="muted small"></p></div>
-          <button id="setlist-play" class="button primary" type="button"><span aria-hidden="true">▶</span> Play setlist</button>
+          <div class="setlist-name"><p class="eyebrow">SETLIST</p><label class="visually-hidden" for="setlist-name">Setlist name</label><input id="setlist-name" type="text" placeholder="Untitled setlist" maxlength="200" autocomplete="off"><p id="setlist-summary" class="muted small"></p><p id="setlist-length-summary" class="muted small" hidden></p></div>
+          <div class="heading-actions">
+            <button id="fill-setlist-details" class="button secondary" type="button" hidden>Fill missing details</button>
+            <button id="setlist-play" class="button primary" type="button"><span aria-hidden="true">▶</span> Play setlist</button>
+          </div>
         </div>
         <ol id="setlist-songs" class="library-list setlist-songs"></ol>
-        <p id="setlist-empty" class="empty-library">This setlist is empty. Add songs from your library below.</p>
-        <h2 class="setlist-add-title">Add songs</h2>
-        <input id="setlist-search" class="library-search" type="search" placeholder="Search your songs…" autocomplete="off" aria-label="Search songs to add">
-        <ul id="setlist-picker" class="library-list setlist-picker"></ul>
-        <p id="setlist-picker-empty" class="empty-library"></p>
+        <p id="setlist-empty" class="empty-library">This setlist is empty.</p>
+        <div class="editor-actions"><button id="setlist-add" class="button secondary" type="button" aria-expanded="false" aria-controls="setlist-add-panel"><span aria-hidden="true">+</span> Add songs</button></div>
+        <div id="setlist-add-panel" hidden>
+          <input id="setlist-search" class="library-search" type="search" placeholder="Search songs or genres…" autocomplete="off" aria-label="Search songs to add">
+          <ul id="setlist-picker" class="library-list setlist-picker"></ul>
+          <p id="setlist-picker-empty" class="empty-library"></p>
+        </div>
         <div class="editor-actions"><button id="setlist-delete" class="button text-button danger" type="button">Delete setlist</button></div>
       </section>
 
@@ -104,6 +116,35 @@
           <div class="editor">
             <label for="song-title">Song title</label>
             <input id="song-title" type="text" placeholder="Untitled song" maxlength="200" autocomplete="off">
+            <fieldset class="song-details" aria-describedby="song-details-hint">
+              <legend>Song details (optional)</legend>
+              <div class="song-detail">
+                <label for="song-length">Length</label>
+                <div class="song-detail-controls">
+                  <input id="song-length" type="text" placeholder="4:18" autocomplete="off" aria-describedby="song-length-status">
+                  <button id="song-length-find" class="button secondary" type="button" aria-label="Find song length online" hidden>Find</button>
+                </div>
+                <p id="song-length-status" class="muted small" role="status"></p>
+              </div>
+              <div class="song-detail">
+                <label for="song-genre">Genre</label>
+                <div class="song-detail-controls">
+                  <input id="song-genre" type="text" placeholder="Rock" maxlength="60" autocomplete="off" aria-describedby="song-genre-status">
+                  <button id="song-genre-find" class="button secondary" type="button" aria-label="Find genre online" hidden>Find</button>
+                </div>
+                <p id="song-genre-status" class="muted small" role="status"></p>
+              </div>
+              <div class="song-detail">
+                <label for="song-bpm">BPM</label>
+                <div class="song-detail-controls">
+                  <input id="song-bpm" type="number" inputmode="numeric" min="30" max="300" step="1" placeholder="100" autocomplete="off" aria-describedby="song-bpm-status">
+                  <button id="song-bpm-find" class="button secondary" type="button" aria-label="Find BPM online" hidden>Find</button>
+                </div>
+                <p id="song-bpm-status" class="muted small" role="status"></p>
+              </div>
+            </fieldset>
+            <p id="song-details-hint" class="muted small">Length is the recording time (m:ss), not the scroll time. BPM is the metronome tempo.</p>
+            <p id="song-details-web-note" class="muted small" hidden>Enter details by hand. Online lookup is available in the local app.</p>
             <div class="label-row"><label for="song-content">Song text</label><span>Spacing stays as you write it</span></div>
             <textarea id="song-content" spellcheck="false" placeholder="Paste or type your chords and lyrics here…"></textarea>
             <div class="editor-actions"><button id="save-song" class="button primary" type="button">Save to library</button><button id="new-song" class="button text-button" type="button">New song</button><span class="hint">.txt, songbook-screen/v1 JSON, or PDF · PDF layout may need editing</span></div>
@@ -143,7 +184,7 @@
           <fieldset class="type-toggle metro-meter"><legend class="visually-hidden">Time signature</legend><label><input type="radio" name="meter" value="4/4" checked><span>4/4</span></label><label><input type="radio" name="meter" value="3/4"><span>3/4</span></label><label><input type="radio" name="meter" value="6/8"><span>6/8</span></label></fieldset>
           <div class="metro-check-option">
             <label class="metro-check"><input id="count-in" type="checkbox"><span>Automatic metronome count-in</span></label>
-            <p class="muted small">Press <strong>Start scrolling</strong> to hear one bar of clicks before the song moves.</p>
+            <p class="muted small">Press <strong>Start scrolling</strong>: one bar of clicks, then the beat continues as the song moves.</p>
           </div>
           <button id="metro-start" class="button dark metro-start" type="button">▶ Start metronome</button>
           <p id="bpm-offline-note" class="muted small bpm-offline-note" hidden>Online BPM lookup needs the computer server. Tap the tempo instead.</p>
