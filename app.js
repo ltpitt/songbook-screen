@@ -279,6 +279,43 @@ export function parseBackup(text) {
   return { songs, setlists, settings };
 }
 
+export async function loadBackupUrl(value, { signal, fetch: fetchFile = globalThis.fetch } = {}) {
+  const invalidUrl = "Enter a direct HTTP or HTTPS backup URL without a username or password.";
+  let url;
+  try { url = new URL(value); } catch (error) {
+    if (!(error instanceof TypeError)) throw error;
+    throw new Error(invalidUrl);
+  }
+  if (!["https:", "http:"].includes(url.protocol) || url.username || url.password) throw new Error(invalidUrl);
+
+  let response;
+  try {
+    response = await fetchFile(url, { signal, credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store" });
+  } catch (error) {
+    if (!(error instanceof TypeError)) throw error;
+    throw new Error("Could not open the URL. Check your connection and that the host allows browser access (CORS), or restore from a file.", { cause: error });
+  }
+  if (!response.ok) throw new Error(`Could not download the backup (HTTP ${response.status}).`);
+  if (!response.body) throw new Error("The URL returned an empty backup.");
+  const reader = response.body.getReader(), decoder = new TextDecoder();
+  let bytes = 0, text = "";
+  try {
+    for (;;) {
+      const { value: chunk, done } = await reader.read();
+      if (done) break;
+      bytes += chunk.byteLength;
+      if (bytes > 10 * 1024 * 1024) {
+        await reader.cancel();
+        throw new Error("The online backup exceeds 10 MiB. Download it and restore from a file.");
+      }
+      text += decoder.decode(chunk, { stream: true });
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return parseBackup(text + decoder.decode());
+}
+
 // Restoring only adds: songs already in the library (same title and text) are
 // reused, and a setlist identical to an existing one is skipped.
 export function mergeBackup(library, backup, newId) {
@@ -346,12 +383,15 @@ if (typeof document !== "undefined") {
 
   function setView(mode) {
     if (viewMode === "add" && mode !== "add") cancelAcquisition();
+    const leavingSettings = viewMode === "settings" && mode !== "settings";
+    if (leavingSettings) resetRestore();
     viewMode = mode;
     if (mode !== "edit") editSongId = null;
     document.body.classList.toggle("view-home", mode === "home");
     document.body.classList.toggle("view-editor", mode === "add" || mode === "edit");
     document.body.classList.toggle("view-reader", mode === "reader");
     document.body.classList.toggle("view-set", mode === "set");
+    document.body.classList.toggle("view-settings", mode === "settings");
     document.body.classList.toggle("in-setlist", mode === "reader" && Boolean(currentSet));
     $("back-library").hidden = mode === "home";
     const backLabel = mode === "set" ? "Setlists" : mode === "edit" ? "Song" : currentSet && mode === "reader" ? "Setlist" : "Library";
@@ -359,10 +399,10 @@ if (typeof document !== "undefined") {
     $("back-library").setAttribute("aria-label", `Back to ${backLabel.toLowerCase()}`);
     $("edit-current").hidden = mode !== "reader";
     $("fullscreen-toggle").hidden = mode !== "reader" || !document.documentElement.requestFullscreen;
-    $("menu-button").hidden = mode !== "home";
+    $("settings-button").hidden = mode !== "home";
+    $("settings").hidden = mode !== "settings";
     $("fill-setlist-details").hidden = mode !== "set" || !lookupAvailable;
     if (mode === "add" || mode === "edit") updateWorkspace();
-    closeMenu();
     if (mode !== "reader") {
       pause();
       stopMetronome();
@@ -373,7 +413,10 @@ if (typeof document !== "undefined") {
     document.title = mode === "reader" ? `${title.value || "Untitled song"} – Songbook Screen`
       : mode === "add" ? "Add a song – Songbook Screen"
       : mode === "edit" ? "Edit song – Songbook Screen"
+      : mode === "settings" ? "Settings – Songbook Screen"
       : mode === "set" ? `${setlists.find(set => set.id === currentSet?.id)?.name || "Untitled setlist"} – Songbook Screen` : "Songbook Screen";
+    if (mode === "settings") $("settings-heading").focus();
+    else if (leavingSettings && mode === "home") $("settings-button").focus();
     scheduleRender();
   }
 
@@ -449,6 +492,8 @@ if (typeof document !== "undefined") {
       editSongId = target.song.id;
       currentSet = target.set;
       setView("edit");
+    } else if (hash === "#/settings") {
+      setView("settings");
     } else {
       const tab = hash === "#/sets" ? "sets" : "songs";
       if (tab !== homeTab) { homeTab = tab; $("library-search").value = ""; }
@@ -459,6 +504,7 @@ if (typeof document !== "undefined") {
 
   function backTarget() {
     if (viewMode === "set") return "#/sets";
+    if (viewMode === "settings" && homeTab === "sets") return "#/sets";
     if (viewMode === "edit") return currentSet ? setRoute(currentSet.id, currentSet.index + 1) : songRoute(editSongId);
     if (viewMode === "reader" && currentSet) return setRoute(currentSet.id);
     return "#/";
@@ -472,11 +518,11 @@ if (typeof document !== "undefined") {
     messageTimer = setTimeout(() => { message.textContent = ""; }, error ? 10000 : 4000);
   }
 
-  function persist({ library = songs, draftId = currentId } = {}) {
+  function persist({ library = songs, savedSetlists = setlists, draftId = currentId, defaultFont = defaultMinFont } = {}) {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify({
-        songs: library, setlists, draft: { id: draftId, title: title.value, content: content.value, lengthText: lengthInput.value, genreText: genreInput.value, duration, bpm, meter },
-        minFont: defaultMinFont, backedUp, countIn, linkMetronome
+        songs: library, setlists: savedSetlists, draft: { id: draftId, title: title.value, content: content.value, lengthText: lengthInput.value, genreText: genreInput.value, duration, bpm, meter },
+        minFont: defaultFont, backedUp, countIn, linkMetronome
       }));
       return true;
     } catch {
@@ -1600,29 +1646,16 @@ if (typeof document !== "undefined") {
     }
   });
 
-  function closeMenu() {
-    $("app-menu").hidden = true;
-    $("menu-button").setAttribute("aria-expanded", "false");
-  }
-
   function updateBackupStatus() {
     const days = backedUp ? Math.floor((Date.now() - backedUp) / 86_400_000) : null;
     $("backup-status").textContent = backedUp
       ? `Last backed up ${days === 0 ? "today" : days === 1 ? "yesterday" : `${days} days ago`}`
       : "Last backed up: never";
-    $("menu-dot").hidden = !(songs.length && (!backedUp || days > 30));
+    $("backup-dot").hidden = !(songs.length && (!backedUp || days > 30));
   }
 
-  $("menu-button").addEventListener("click", () => {
-    const menu = $("app-menu");
-    menu.hidden = !menu.hidden;
-    $("menu-button").setAttribute("aria-expanded", String(!menu.hidden));
-  });
-  document.addEventListener("pointerdown", event => {
-    if (!$("app-menu").hidden && !event.target.closest(".menu-wrap")) closeMenu();
-  });
+  $("settings-button").addEventListener("click", () => { location.hash = "#/settings"; });
   $("backup-button").addEventListener("click", () => {
-    closeMenu();
     const backup = buildBackup(songs, { minFont: defaultMinFont }, setlists);
     const link = document.createElement("a");
     link.href = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" }));
@@ -1630,29 +1663,76 @@ if (typeof document !== "undefined") {
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
     backedUp = Date.now();
-    persist();
+    if (!persist()) return;
     updateBackupStatus();
     notify(`Backup of ${plural(songs.length, "song")}${setlists.length ? ` and ${plural(setlists.length, "setlist")}` : ""} downloaded. Keep the file somewhere safe.`);
   });
-  $("restore-button").addEventListener("click", () => { closeMenu(); $("restore-input").click(); });
-  $("restore-input").addEventListener("change", async event => {
+  let restoreRequest = null;
+  const restoreUrl = $("restore-url");
+  const restoreStatus = $("restore-status");
+
+  function setRestoreStatus(text, error = false) {
+    restoreStatus.textContent = text;
+    restoreStatus.classList.toggle("error", error);
+  }
+
+  function setRestoreBusy(busy) {
+    $("restore-button").disabled = $("restore-url-button").disabled = restoreUrl.disabled = busy;
+  }
+
+  function resetRestore() {
+    restoreRequest?.abort();
+    restoreRequest = null;
+    setRestoreBusy(false);
+    setRestoreStatus("");
+    restoreUrl.value = "";
+  }
+
+  async function restoreBackup(load, timeout = 0) {
+    if (viewMode !== "settings" || restoreRequest) return false;
+    const request = restoreRequest = new AbortController();
+    const timer = timeout ? setTimeout(() => request.abort(), timeout) : undefined;
+    setRestoreBusy(true);
+    setRestoreStatus("Reading backup…");
+    try {
+      const backup = await load(request.signal);
+      if (restoreRequest !== request) return false;
+      const merged = mergeBackup({ songs, setlists }, backup, newId);
+      const defaultFont = backup.settings.minFont || defaultMinFont;
+      if (!persist({ library: merged.songs, savedSetlists: merged.setlists, defaultFont })) {
+        setRestoreStatus("The browser couldn't save the restore. Your library is unchanged.", true);
+        return false;
+      }
+      songs = merged.songs; setlists = merged.setlists;
+      defaultMinFont = defaultFont;
+      if (!isMinFont(songs.find(entry => entry.id === currentId)?.minFont)) minFont.value = defaultMinFont;
+      renderLibrary(); scheduleRender();
+      setRestoreStatus(`Restored ${plural(merged.addedSongs, "song")} and ${plural(merged.addedSets, "setlist")}.${merged.skippedSongs ? ` ${merged.skippedSongs} already in your library.` : ""}`);
+      return true;
+    } catch (error) {
+      if (restoreRequest === request) {
+        setRestoreStatus(request.signal.aborted ? "The URL took too long to respond. Try again or restore from a file." : error.message || "Could not restore this backup.", true);
+      }
+      return false;
+    } finally {
+      clearTimeout(timer);
+      if (restoreRequest === request) {
+        restoreRequest = null;
+        setRestoreBusy(false);
+      }
+    }
+  }
+
+  $("restore-button").addEventListener("click", () => $("restore-input").click());
+  $("restore-input").addEventListener("change", event => {
     const file = event.target.files[0];
     event.target.value = "";
-    if (!file) return;
-    try {
-      const backup = parseBackup(await file.text());
-      const merged = mergeBackup({ songs, setlists }, backup, newId);
-      songs = merged.songs; setlists = merged.setlists;
-      if (backup.settings.minFont) {
-        defaultMinFont = backup.settings.minFont;
-        const song = songs.find(entry => entry.id === currentId);
-        if (!isMinFont(song?.minFont)) minFont.value = defaultMinFont;
-      }
-      persist(); renderLibrary(); scheduleRender();
-      notify(`Restored ${plural(merged.addedSongs, "song")}${merged.addedSets ? ` and ${plural(merged.addedSets, "setlist")}` : ""}${merged.skippedSongs ? ` (${merged.skippedSongs} already in your library)` : ""}.`);
-    } catch (error) {
-      notify(error.message || "Could not restore this backup.", true);
-    }
+    if (file) void restoreBackup(async () => parseBackup(await file.text()));
+  });
+  $("restore-url-form").addEventListener("submit", async event => {
+    event.preventDefault();
+    const url = restoreUrl.value;
+    if (await restoreBackup(signal => loadBackupUrl(url, { signal }), 15_000)) restoreUrl.value = "";
   });
   $("add-song").addEventListener("click", () => {
     location.hash = "#/add";
@@ -1748,7 +1828,6 @@ if (typeof document !== "undefined") {
   document.addEventListener("keydown", event => {
     if (event.defaultPrevented || event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
     if (event.key === "Escape") {
-      if (!$("app-menu").hidden) { event.preventDefault(); closeMenu(); return; }
       if (!$("metro-panel").hidden) { event.preventDefault(); closeMetronome(); $("metro-button").focus(); return; }
       // One Escape leaves full screen (even where the browser doesn't do it
       // natively); the next one leaves the reader.

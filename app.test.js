@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chooseLayout, splitColumns, scrollPosition, parseSongFile, wrapSong, wrapChordPair, wrapLine, expandTabs, isTabLine, buildBackup, parseBackup, mergeBackup, clickInterval, clickAccent, tapTempo, byName, parseSongLength, setlistLengthSummary, songMeta, resolveEditRoute } from "./app.js";
+import { chooseLayout, splitColumns, scrollPosition, parseSongFile, wrapSong, wrapChordPair, wrapLine, expandTabs, isTabLine, buildBackup, parseBackup, loadBackupUrl, mergeBackup, clickInterval, clickAccent, tapTempo, byName, parseSongLength, setlistLengthSummary, songMeta, resolveEditRoute } from "./app.js";
 
 test("fitting chooses the largest readable size and keeps columns in reading order", () => {
   const lines = ["A", "", "  B", "C", "D", "E"];
@@ -36,6 +36,45 @@ test("edit routes target an existing song and retain its exact setlist occurrenc
   assert.deepEqual(resolveEditRoute("#/edit/song%2Fa", songs, setlists), { song, set: null });
   assert.equal(resolveEditRoute("#/edit/missing/set%2F1/1", songs, setlists), null);
   assert.equal(resolveEditRoute("#/edit/%", songs, setlists), null);
+});
+
+test("restore loads direct backup links without sharing credentials or referrer", async () => {
+  const signal = new AbortController().signal;
+  const text = '{"format":"songbook-screen/backup/v1","songs":[{"title":"Canción","content":"Am"}]}';
+  const bytes = new TextEncoder().encode(text);
+  const split = bytes.indexOf(0xc3) + 1;
+  const backup = await loadBackupUrl("https://backup.example/songbook.json", { signal, fetch: async (url, options) => {
+    assert.equal(url.href, "https://backup.example/songbook.json");
+    assert.deepEqual(options, { signal, credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store" });
+    return new Response(new ReadableStream({ start(controller) {
+      controller.enqueue(bytes.slice(0, split));
+      controller.enqueue(bytes.slice(split));
+      controller.close();
+    } }), { headers: { "Content-Type": "text/plain" } });
+  } });
+  assert.equal(backup.songs[0].title, "Canción");
+});
+
+test("restore rejects unsafe URLs before fetching and explains failed or invalid downloads", async () => {
+  const fetch = async () => assert.fail("invalid URL was fetched");
+  for (const url of ["file:///backup.json", "/backup.json", "https://a:secret@backup.example/"]) {
+    await assert.rejects(loadBackupUrl(url, { fetch }), /direct HTTP or HTTPS backup URL/);
+  }
+  const url = "https://backup.example/songbook.json";
+  await assert.rejects(loadBackupUrl(url, { fetch: async () => new Response("Not found", { status: 404 }) }), /HTTP 404/);
+  await assert.rejects(loadBackupUrl(url, { fetch: async () => new Response("<html>Sign in</html>") }), /not valid JSON/);
+  await assert.rejects(loadBackupUrl(url, { fetch: async () => { throw new TypeError("Blocked"); } }), /CORS.*restore from a file/);
+});
+
+test("restore stops reading an oversized online backup", async () => {
+  let cancelled = false;
+  const chunk = new Uint8Array(1024 * 1024);
+  const backup = new ReadableStream({
+    pull(controller) { controller.enqueue(chunk); },
+    cancel() { cancelled = true; },
+  });
+  await assert.rejects(loadBackupUrl("https://backup.example/large.json", { fetch: async () => new Response(backup) }), /10 MiB/);
+  assert.equal(cancelled, true);
 });
 
 test("scroll progression handles elapsed time and clamps at either boundary", () => {

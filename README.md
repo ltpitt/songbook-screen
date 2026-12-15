@@ -129,7 +129,7 @@ offline support).
 The app opens on your library: pick a song to read it full screen, or use the
 search box to filter by title or genre. Choose **Add song** to download, import, or paste a new
 one; **‹ Library** (or Escape) takes you back. Every view has its own address
-(`#/`, `#/sets`, `#/add`, `#/song/<id>`, `#/edit/<id>`, `#/set/<id>`, `#/set/<id>/<n>`), so
+(`#/`, `#/sets`, `#/settings`, `#/add`, `#/song/<id>`, `#/edit/<id>`, `#/set/<id>`, `#/set/<id>/<n>`), so
 you can bookmark a song or a setlist and the browser's back button works.
 
 Songs and setlists are listed A–Z (ignoring a leading "The"); songs inside a
@@ -266,16 +266,23 @@ columns, graphics and reading order may need manual correction. PDFs containing
 only images need OCR first; if a page has no extractable text the app warns you
 to check the original.
 
-The draft, settings, and your saved songs are stored in the browser on this
-device. They are not synced, and clearing browser data can remove them — so
-use the **⋯ menu** on the library screen to **back up** everything to a single
-JSON file (`songbook-screen/backup/v1`, titles, text and per-song scroll
-durations, tempos and time signatures preserved exactly, plus your setlists) and
-**restore** it on any device or browser. Restoring merges: it adds songs and
-setlists, reuses songs you already have, skips exact duplicates, and never
-deletes anything. The menu reminds you when
-a backup is overdue, and the app asks the browser to protect its storage from
-eviction. Imported files are not uploaded or cached by the app.
+The draft, settings, and saved songs are stored in the browser on this device.
+They are not synced, and clearing browser data can remove them. Open **Settings**
+from the **☰** button in the library. **Download backup** exports your saved
+songs, song details and reading settings, and setlists as a JSON file
+(`songbook-screen/backup/v1`). The settings button shows a dot when a backup
+is overdue.
+
+- **Restore from file** opens a local copy and works offline.
+- **Restore from URL** fetches a direct HTTP(S) link to the backup. Use HTTPS on
+  GitHub Pages. The host must allow the browser to read the file (CORS for
+  cross-origin links) without signing in. Use a trusted URL; if the host only
+  offers a share page, blocks browser access, or the backup is larger than 10 MiB,
+  download the JSON and restore it from a file instead.
+
+Both options merge: they add songs and setlists, reuse songs you already have,
+skip exact duplicates, and never delete anything. The app does not upload
+your library, save backup URLs, or cache imported backup files.
 
 JSON imports use this format:
 
