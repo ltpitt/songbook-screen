@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chooseLayout, splitColumns, scrollPosition, parseSongFile, wrapSong, wrapChordPair, wrapLine, expandTabs, isTabLine, buildBackup, parseBackup, mergeBackup, clickInterval, clickAccent, tapTempo } from "./app.js";
+import { chooseLayout, splitColumns, scrollPosition, parseSongFile, wrapSong, wrapChordPair, wrapLine, expandTabs, isTabLine, buildBackup, parseBackup, mergeBackup, clickInterval, clickAccent, tapTempo, byName } from "./app.js";
 
 test("fitting chooses the largest readable size and keeps columns in reading order", () => {
   const lines = ["A", "", "  B", "C", "D", "E"];
@@ -155,4 +155,11 @@ test("tap tempo averages recent taps and starts over after a pause", () => {
   assert.equal(tapTempo([0, 5000]), null);
   assert.equal(tapTempo([0, 50]), 300);
   assert.equal(tapTempo(Array.from({ length: 20 }, (_, i) => i < 12 ? i * 1000 : 11000 + (i - 11) * 500)), 120);
+});
+
+test("lists sort A–Z ignoring case, accents and a leading The, without touching the original", () => {
+  const items = ["the Wall", "Zombie", "Song 10", "angie", "Song 2", "Él", "Bohemian"].map(title => ({ title }));
+  assert.deepEqual(byName(items, item => item.title).map(item => item.title),
+    ["angie", "Bohemian", "Él", "Song 2", "Song 10", "the Wall", "Zombie"]);
+  assert.equal(items[0].title, "the Wall");
 });

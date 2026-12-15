@@ -132,6 +132,10 @@ one; **‹ Library** (or Escape) takes you back. Every view has its own address
 (`#/`, `#/sets`, `#/add`, `#/song/<id>`, `#/set/<id>`, `#/set/<id>/<n>`), so
 you can bookmark a song or a setlist and the browser's back button works.
 
+Songs and setlists are listed A–Z (ignoring a leading "The"); songs inside a
+setlist keep the order you set. In full screen the song title stays as a small
+label in the top-right corner.
+
 When the app is served by `npm start` and
 [ugpdf](https://github.com/ltpitt/ultimateguitar-tab-to-pdf) is installed, the
 Add song screen shows a **Download from Ultimate Guitar** box. Type a search

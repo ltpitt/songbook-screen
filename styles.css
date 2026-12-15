@@ -91,7 +91,10 @@
 .is-fullscreen .metro-panel{z-index:8}
 #fullscreen-exit{display:none}
 .is-fullscreen #fullscreen-exit{display:inline-flex}
-.is-fullscreen .topbar,.is-fullscreen .reader-heading,.is-fullscreen .reading-topline,.is-fullscreen .keyboard-hint{display:none}
+.is-fullscreen .topbar,.is-fullscreen .reader-heading,.is-fullscreen #reading-mode,.is-fullscreen .keyboard-hint{display:none}
+/* Full screen keeps only a faint title in the corner, floating over the margin so the song keeps every line. */
+.is-fullscreen .reading-topline{position:fixed;top:calc(6px + env(safe-area-inset-top,0px));right:calc(10px + env(safe-area-inset-right,0px));z-index:3;height:auto;border:0;margin:0;padding:3px 8px;max-width:45vw;border-radius:6px;background:#ffffffcc;opacity:.7;pointer-events:none}
+.is-fullscreen #reading-title{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .is-fullscreen main{padding:0}
 .is-fullscreen .reading-frame{border:0;border-radius:0;box-shadow:none;padding:0 4%}
 .is-fullscreen .transport{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);margin:0;max-width:calc(100vw - 24px);background:#fffffff2;backdrop-filter:blur(6px);border:1px solid #e1e6dd;border-radius:12px;padding:12px 18px;box-shadow:0 10px 30px #17262a22;z-index:4;transition:opacity .25s ease}

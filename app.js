@@ -142,6 +142,13 @@ export function parseSongFile(name, text) {
   return { title: data.title, content: data.content };
 }
 
+const COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+// A new A–Z sorted copy, ignoring case, accents and a leading "The ".
+export function byName(items, nameOf) {
+  const key = item => nameOf(item).trim().replace(/^the\s+/i, "");
+  return [...items].sort((a, b) => COLLATOR.compare(key(a), key(b)));
+}
+
 // In 6/8 the tempo counts dotted quarters, each clicked as three eighths.
 export const METERS = { "4/4": { clicks: 4, perBeat: 1 }, "3/4": { clicks: 3, perBeat: 1 }, "6/8": { clicks: 6, perBeat: 3 } };
 export const isMeter = meter => typeof meter === "string" && Object.hasOwn(METERS, meter);
@@ -488,10 +495,12 @@ if (typeof document !== "undefined") {
     return { item, open };
   }
 
+  // Lists for finding things are shown A–Z; stored order (and setlist play order) is untouched.
+  const songTitle = song => song.title || "Untitled song";
   function renderSetlistIndex() {
     const list = $("library-list");
     const filter = $("library-search").value.trim().toLocaleLowerCase();
-    const visible = setlists.filter(set => (set.name || "Untitled setlist").toLocaleLowerCase().includes(filter));
+    const visible = byName(setlists.filter(set => (set.name || "Untitled setlist").toLocaleLowerCase().includes(filter)), set => set.name || "Untitled setlist");
     const empty = $("library-empty");
     empty.hidden = visible.length > 0;
     empty.textContent = setlists.length
@@ -530,7 +539,7 @@ if (typeof document !== "undefined") {
     updateBackupStatus();
     if (onSets) { renderSetlistIndex(); return; }
     const filter = $("library-search").value.trim().toLocaleLowerCase();
-    const visible = songs.filter(song => (song.title || "Untitled song").toLocaleLowerCase().includes(filter));
+    const visible = byName(songs.filter(song => (song.title || "Untitled song").toLocaleLowerCase().includes(filter)), songTitle);
     const empty = $("library-empty");
     empty.hidden = visible.length > 0;
     empty.textContent = songs.length
@@ -595,7 +604,7 @@ if (typeof document !== "undefined") {
     const picker = $("setlist-picker");
     picker.replaceChildren();
     const filter = $("setlist-search").value.trim().toLocaleLowerCase();
-    const visible = songs.filter(song => (song.title || "Untitled song").toLocaleLowerCase().includes(filter));
+    const visible = byName(songs.filter(song => (song.title || "Untitled song").toLocaleLowerCase().includes(filter)), songTitle);
     $("setlist-picker-empty").hidden = visible.length > 0;
     $("setlist-picker-empty").textContent = songs.length ? "No songs match your search." : "Your library is empty. Add songs first.";
     for (const song of visible) {
