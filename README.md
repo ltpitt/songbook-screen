@@ -223,10 +223,14 @@ used offline.
    the BPM counts dotted quarters, clicked as three eighths). The first beat
    of each bar is accented, and a dot on the button flashes in time, so you
    can follow it with the sound off. Each song remembers its tempo and time
-   signature. With **Automatic metronome count-in** on, press **Start
+   signature. Enable **Start and stop metronome with scrolling** to start the
+   click with scrolling and stop it when you pause or reach the end.
+   With **Automatic metronome count-in** on, press **Start
    scrolling** to hear a bar of clicks before the song moves. The play button
    counts the beats, and the metronome keeps playing as the song scrolls.
-   M starts or stops the metronome. It stops when you leave the song or
+   Both options are off by default and saved on this device. If only count-in
+   is on, pausing scrolling leaves the beat running. M starts or stops the
+   metronome manually. It stops when you leave the song or
    switch to another app.
 
    When the app is served by `npm start`, **Find BPM online** looks the song

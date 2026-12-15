@@ -303,7 +303,7 @@ if (typeof document !== "undefined") {
   // A setlist only references songs; currentSet is set while editing or playing one.
   let setlists = [], currentSet = null, homeTab = "songs";
   // Tempo of the current song; null until the user sets one (100 is only shown).
-  let bpm = null, meter = "4/4", countIn = false;
+  let bpm = null, meter = "4/4", countIn = false, linkMetronome = false;
 
   const newId = () => globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   const formatDuration = seconds => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
@@ -396,7 +396,10 @@ if (typeof document !== "undefined") {
       const song = songs.find(entry => entry.id === set.songIds[index]);
       if (!Number.isInteger(index) || !song || !loadSong(song)) { location.replace(setRoute(set.id)); return; }
       // The same song can appear twice; moving between its entries starts it over.
-      if (previous?.id === set.id && previous.index !== index) { pause(); resetScroll(); }
+      if (previous?.id === set.id && previous.index !== index) {
+        if (playing || countingIn) pauseScroll();
+        resetScroll();
+      }
       currentSet = { id: set.id, index };
       updateSetlistNav();
       setView("reader");
@@ -428,7 +431,7 @@ if (typeof document !== "undefined") {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify({
         songs, setlists, draft: { id: currentId, title: title.value, content: content.value, lengthText: lengthInput.value, genreText: genreInput.value, duration, bpm, meter },
-        minFont: defaultMinFont, backedUp, countIn
+        minFont: defaultMinFont, backedUp, countIn, linkMetronome
       }));
       return true;
     } catch {
@@ -460,6 +463,7 @@ if (typeof document !== "undefined") {
         if (isMeter(tempo.meter)) meter = tempo.meter;
       }
       countIn = saved.countIn === true;
+      linkMetronome = saved.linkMetronome === true;
       if (Number(saved.minFont) >= 12 && Number(saved.minFont) <= 28) defaultMinFont = String(saved.minFont);
       const currentSong = songs.find(song => song.id === currentId);
       minFont.value = isMinFont(currentSong?.minFont) ? currentSong.minFont : defaultMinFont;
@@ -489,6 +493,11 @@ if (typeof document !== "undefined") {
     $("scroll-toggle").setAttribute("aria-label", "Start scrolling");
   }
 
+  function pauseScroll() {
+    if (countingIn) cancelCountIn(); else pause();
+    if (linkMetronome && metro) stopMetronome();
+  }
+
   function animate(time) {
     if (!playing) return;
     if (lastTime !== null) {
@@ -496,17 +505,20 @@ if (typeof document !== "undefined") {
       if (Math.abs(view.scrollTop - scrollValue) > 1) scrollValue = view.scrollTop;
       scrollValue = scrollPosition(scrollValue, currentSpeed(), (time - lastTime) / 1000, maximum);
       view.scrollTop = scrollValue;
-      if (scrollValue >= maximum) { pause(); return; }
+      if (scrollValue >= maximum) { pauseScroll(); return; }
     }
     lastTime = time;
     frame = requestAnimationFrame(animate);
   }
 
   function toggleScroll() {
-    if (countingIn) { cancelCountIn(); return; }
-    if (playing) { pause(); return; }
+    if (playing || countingIn) { pauseScroll(); return; }
     if ($("scroll-toggle").disabled) return;
-    if (countIn) beginCountIn(); else startScroll();
+    if (countIn) beginCountIn();
+    else {
+      if (linkMetronome && !metro) startMetronome();
+      startScroll();
+    }
   }
 
   function startScroll() {
@@ -763,6 +775,7 @@ if (typeof document !== "undefined") {
     $("reader-empty").hidden = hasText;
     display.replaceChildren();
     if (!hasText) {
+      if (wasPlaying || countingIn) pauseScroll();
       $("layout-status").textContent = "Add a song to begin.";
       $("reading-mode").textContent = "READY TO READ";
       $("reading-detail").textContent = "YOUR SPACE TO PLAY";
@@ -804,6 +817,7 @@ if (typeof document !== "undefined") {
     view.scrollLeft = previousLeft;
     scrollValue = view.scrollTop;
     if (wasPlaying && verticalScroll && view.scrollTop < view.scrollHeight - view.clientHeight - 1) startScroll();
+    else if (wasPlaying || (countingIn && !verticalScroll)) pauseScroll();
     if (countingIn) showCountIn();
     updateDurationControl(verticalScroll);
   }
@@ -1318,6 +1332,7 @@ if (typeof document !== "undefined") {
     updateDetailControls();
     document.querySelectorAll('input[name="meter"]').forEach(input => { input.checked = input.value === meter; });
     $("count-in").checked = countIn;
+    $("link-metronome").checked = linkMetronome;
     const running = Boolean(metro) && !metro.startedForCountIn;
     $("metro-start").textContent = running ? "■ Stop metronome" : "▶ Start metronome";
     $("metro-button").classList.toggle("is-running", Boolean(metro));
@@ -1497,6 +1512,7 @@ if (typeof document !== "undefined") {
     updateTempoControls();
   }));
   $("count-in").addEventListener("change", () => { countIn = $("count-in").checked; persist(); });
+  $("link-metronome").addEventListener("change", () => { linkMetronome = $("link-metronome").checked; persist(); });
   $("bpm-find").addEventListener("click", async () => {
     const status = $("bpm-status"), list = $("bpm-results");
     if (!title.value.trim()) { status.textContent = "Give the song a title first."; return; }
