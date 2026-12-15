@@ -151,4 +151,5 @@ body.in-setlist.view-reader:not(.is-fullscreen) main{padding-bottom:calc(204px +
 .web-notice .web-notice-tip{margin-top:8px;font-size:12px;color:#75817b}
 .web-notice-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
 .bpm-offline-note{margin:0;border-top:1px solid #edf1ea;padding-top:14px}
+.metro-check-option .muted{margin:6px 0 0 28px;line-height:1.45}
 @media(max-width:840px){.web-notice{margin:0 0 18px;padding:14px}.web-notice-actions .button{flex:1;min-height:44px}}

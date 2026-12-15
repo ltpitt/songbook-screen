@@ -141,7 +141,10 @@
             <button id="metro-tap" class="button secondary" type="button" aria-label="Tap the tempo">Tap</button>
           </div>
           <fieldset class="type-toggle metro-meter"><legend class="visually-hidden">Time signature</legend><label><input type="radio" name="meter" value="4/4" checked><span>4/4</span></label><label><input type="radio" name="meter" value="3/4"><span>3/4</span></label><label><input type="radio" name="meter" value="6/8"><span>6/8</span></label></fieldset>
-          <label class="metro-check"><input id="count-in" type="checkbox"><span>Count in one bar before scrolling</span></label>
+          <div class="metro-check-option">
+            <label class="metro-check"><input id="count-in" type="checkbox"><span>Automatic metronome count-in</span></label>
+            <p class="muted small">Press <strong>Start scrolling</strong> to hear one bar of clicks before the song moves.</p>
+          </div>
           <button id="metro-start" class="button dark metro-start" type="button">▶ Start metronome</button>
           <p id="bpm-offline-note" class="muted small bpm-offline-note" hidden>Online BPM lookup needs the computer server. Tap the tempo instead.</p>
           <div id="bpm-lookup" class="bpm-lookup" hidden>

@@ -182,8 +182,9 @@ used offline.
    the BPM counts dotted quarters, clicked as three eighths). The first beat
    of each bar is accented, and a dot on the button flashes in time, so you
    can follow it with the sound off. Each song remembers its tempo and time
-   signature. With **Count in one bar before scrolling** on, starting the
-   scroll first plays a bar of clicks and the play button counts the beats.
+   signature. With **Automatic metronome count-in** on, press **Start
+   scrolling** to hear a bar of clicks before the song moves; the play button
+   counts the beats.
    M starts or stops the metronome. It stops when you leave the song or
    switch to another app.
 
