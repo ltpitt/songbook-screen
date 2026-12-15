@@ -74,11 +74,13 @@
         <div class="editor-actions"><button id="setlist-delete" class="button text-button danger" type="button">Delete setlist</button></div>
       </section>
 
-      <section id="workspace" class="workspace" aria-label="Song editor">
+      <section id="workspace" class="workspace" aria-labelledby="workspace-heading">
         <div class="workspace-heading">
-          <div><p class="eyebrow">ADD A SONG</p><h2>Make room for the music.</h2><p id="workspace-intro" class="muted">Download, import, or paste a song. It's saved to your library on this device.</p></div>
-          <label class="button primary import-button" for="file-input"><span aria-hidden="true">↑</span> Import song</label>
-          <input id="file-input" class="visually-hidden" type="file" accept=".txt,.json,.pdf,text/plain,application/json,application/pdf">
+          <div><h2 id="workspace-heading">Add a song</h2><p id="workspace-intro" class="muted">Download, import, or paste a song. Save it to keep it in your library.</p></div>
+          <div id="import-song-control">
+            <label class="button primary import-button" for="file-input"><span aria-hidden="true">↑</span> Import song</label>
+            <input id="file-input" class="visually-hidden" type="file" accept=".txt,.json,.pdf,text/plain,application/json,application/pdf">
+          </div>
         </div>
         <section id="web-notice" class="web-notice" aria-labelledby="web-notice-title" hidden>
           <p class="eyebrow">NO DOWNLOADS IN THE WEB APP</p>
@@ -147,7 +149,7 @@
             <p id="song-details-web-note" class="muted small" hidden>Enter details by hand. Online lookup is available in the local app.</p>
             <div class="label-row"><label for="song-content">Song text</label><span>Spacing stays as you write it</span></div>
             <textarea id="song-content" spellcheck="false" placeholder="Paste or type your chords and lyrics here…"></textarea>
-            <div class="editor-actions"><button id="save-song" class="button primary" type="button">Save to library</button><button id="new-song" class="button text-button" type="button">New song</button><span class="hint">.txt, songbook-screen/v1 JSON, or PDF · PDF layout may need editing</span></div>
+            <div class="editor-actions"><button id="save-song" class="button primary" type="button">Save to library</button><button id="new-song" class="button text-button" type="button">New song</button><span id="import-hint" class="hint">.txt, songbook-screen/v1 JSON, or PDF · PDF layout may need editing</span></div>
           </div>
         </div>
       </section>

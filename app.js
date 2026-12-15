@@ -204,6 +204,29 @@ export function setlistLengthSummary(entries) {
   return summary.join(" · ");
 }
 
+const songRoute = id => `#/song/${encodeURIComponent(id)}`;
+const setRoute = (id, position) => `#/set/${encodeURIComponent(id)}${position ? `/${position}` : ""}`;
+const editRoute = (id, set) =>
+  `#/edit/${encodeURIComponent(id)}${set ? `/${encodeURIComponent(set.id)}/${set.index + 1}` : ""}`;
+
+export function resolveEditRoute(hash, songs, setlists) {
+  const match = /^#\/edit\/([^/]+)(?:\/([^/]+)\/([1-9]\d*))?$/.exec(hash);
+  if (!match) return null;
+  let id, setId;
+  try {
+    id = decodeURIComponent(match[1]);
+    if (match[2]) setId = decodeURIComponent(match[2]);
+  } catch (error) {
+    if (!(error instanceof URIError)) throw error;
+    return null;
+  }
+  const song = songs.find(entry => entry.id === id);
+  if (!song) return null;
+  const index = Number(match[3]) - 1;
+  const set = setlists.find(entry => entry.id === setId && entry.songIds[index] === id);
+  return { song, set: set ? { id: set.id, index } : null };
+}
+
 function songSettings(song) {
   const settings = {};
   if (Number(song.duration) >= 30 && Number(song.duration) <= 1200) settings.duration = Number(song.duration);
@@ -282,8 +305,6 @@ if (typeof document !== "undefined") {
   const $ = id => document.getElementById(id);
   const title = $("song-title"), content = $("song-content"), view = $("reading-view"), display = $("song-display");
   const lengthInput = $("song-length"), genreInput = $("song-genre"), bpmField = $("song-bpm");
-  // Song details that can be looked up online. Length and genre are kept with
-  // "Save to library"; BPM is the metronome tempo, which saves as it changes.
   const details = {
     length: { input: lengthInput, api: "song-length", reply: "lengthSeconds", field: "lengthSeconds", name: "length", valid: isSongLength,
       fill: value => { lengthInput.value = formatSongLength(value); } },
@@ -299,7 +320,8 @@ if (typeof document !== "undefined") {
   let defaultMinFont = minFont.value;
   let songs = [], currentId = null, playing = false, frame = 0, lastTime = null, scrollValue = 0, messageTimer = 0;
   let renderFrame = 0, fileRequest = 0, viewMode = "home", backedUp = 0, duration = 180;
-  let metadataBatch = null, lookupAvailable = false;
+  let editSongId = null, downloadedDraft = null;
+  let metadataBatch = null, lookupAvailable = false, webOnly = false, webNoticeDismissed = false;
   // A setlist only references songs; currentSet is set while editing or playing one.
   let setlists = [], currentSet = null, homeTab = "songs";
   // Tempo of the current song; null until the user sets one (100 is only shown).
@@ -323,20 +345,23 @@ if (typeof document !== "undefined") {
   }
 
   function setView(mode) {
+    if (viewMode === "add" && mode !== "add") cancelAcquisition();
     viewMode = mode;
+    if (mode !== "edit") editSongId = null;
     document.body.classList.toggle("view-home", mode === "home");
-    document.body.classList.toggle("view-add", mode === "add");
+    document.body.classList.toggle("view-editor", mode === "add" || mode === "edit");
     document.body.classList.toggle("view-reader", mode === "reader");
     document.body.classList.toggle("view-set", mode === "set");
     document.body.classList.toggle("in-setlist", mode === "reader" && Boolean(currentSet));
     $("back-library").hidden = mode === "home";
-    const backLabel = mode === "set" ? "Setlists" : currentSet && mode === "reader" ? "Setlist" : "Library";
+    const backLabel = mode === "set" ? "Setlists" : mode === "edit" ? "Song" : currentSet && mode === "reader" ? "Setlist" : "Library";
     $("back-library").querySelector(".label").textContent = backLabel;
     $("back-library").setAttribute("aria-label", `Back to ${backLabel.toLowerCase()}`);
     $("edit-current").hidden = mode !== "reader";
     $("fullscreen-toggle").hidden = mode !== "reader" || !document.documentElement.requestFullscreen;
     $("menu-button").hidden = mode !== "home";
     $("fill-setlist-details").hidden = mode !== "set" || !lookupAvailable;
+    if (mode === "add" || mode === "edit") updateWorkspace();
     closeMenu();
     if (mode !== "reader") {
       pause();
@@ -347,6 +372,7 @@ if (typeof document !== "undefined") {
     document.body.classList.remove("topbar-hidden");
     document.title = mode === "reader" ? `${title.value || "Untitled song"} – Songbook Screen`
       : mode === "add" ? "Add a song – Songbook Screen"
+      : mode === "edit" ? "Edit song – Songbook Screen"
       : mode === "set" ? `${setlists.find(set => set.id === currentSet?.id)?.name || "Untitled setlist"} – Songbook Screen` : "Songbook Screen";
     scheduleRender();
   }
@@ -356,6 +382,7 @@ if (typeof document !== "undefined") {
     if (song.id === currentId && !isDirty()) return true;
     if (!mayReplace()) return false;
     pause();
+    downloadedDraft = null;
     currentId = song.id; title.value = song.title; content.value = song.content;
     minFont.value = isMinFont(song.minFont) ? song.minFont : defaultMinFont;
     resetDetails(song);
@@ -368,17 +395,15 @@ if (typeof document !== "undefined") {
     return true;
   }
 
-  const setRoute = (id, position) => `#/set/${encodeURIComponent(id)}${position ? `/${position}` : ""}`;
-
-  // Hash routes (#/, #/sets, #/add, #/song/<id>, #/set/<id>, #/set/<id>/<n>)
-  // so views, songs and setlist positions can be bookmarked.
   function route() {
     const hash = location.hash, previous = currentSet;
+    const previousEdit = viewMode === "edit" ? editRoute(editSongId, previous) : null;
     currentSet = null;
     if (hash.startsWith("#/song/")) {
       const id = decodeURIComponent(hash.slice("#/song/".length));
       const song = songs.find(entry => entry.id === id);
-      if (!song || !loadSong(song)) { location.replace("#/"); return; }
+      if (!song) { location.replace("#/"); return; }
+      if (!loadSong(song)) { location.replace(previousEdit || "#/"); return; }
       setView("reader");
     } else if (hash.startsWith("#/set/")) {
       const [rawId, rawPosition] = hash.slice("#/set/".length).split("/");
@@ -394,7 +419,8 @@ if (typeof document !== "undefined") {
       }
       const index = Number(rawPosition) - 1;
       const song = songs.find(entry => entry.id === set.songIds[index]);
-      if (!Number.isInteger(index) || !song || !loadSong(song)) { location.replace(setRoute(set.id)); return; }
+      if (!Number.isInteger(index) || !song) { location.replace(setRoute(set.id)); return; }
+      if (!loadSong(song)) { location.replace(previousEdit || setRoute(set.id)); return; }
       // The same song can appear twice; moving between its entries starts it over.
       if (previous?.id === set.id && previous.index !== index) {
         if (playing || countingIn) pauseScroll();
@@ -404,7 +430,25 @@ if (typeof document !== "undefined") {
       updateSetlistNav();
       setView("reader");
     } else if (hash === "#/add") {
+      if (currentId !== null && !openDraft({ title: "", content: "" })) {
+        location.replace(previousEdit || "#/");
+        return;
+      }
       setView("add");
+    } else if (hash.startsWith("#/edit/")) {
+      const target = resolveEditRoute(hash, songs, setlists);
+      if (!target) {
+        notify("This song is no longer available to edit.", true);
+        location.replace("#/");
+        return;
+      }
+      if (target.song.id !== currentId && !loadSong(target.song)) {
+        location.replace(previousEdit || (viewMode === "add" ? "#/add" : "#/"));
+        return;
+      }
+      editSongId = target.song.id;
+      currentSet = target.set;
+      setView("edit");
     } else {
       const tab = hash === "#/sets" ? "sets" : "songs";
       if (tab !== homeTab) { homeTab = tab; $("library-search").value = ""; }
@@ -415,6 +459,7 @@ if (typeof document !== "undefined") {
 
   function backTarget() {
     if (viewMode === "set") return "#/sets";
+    if (viewMode === "edit") return currentSet ? setRoute(currentSet.id, currentSet.index + 1) : songRoute(editSongId);
     if (viewMode === "reader" && currentSet) return setRoute(currentSet.id);
     return "#/";
   }
@@ -427,10 +472,10 @@ if (typeof document !== "undefined") {
     messageTimer = setTimeout(() => { message.textContent = ""; }, error ? 10000 : 4000);
   }
 
-  function persist() {
+  function persist({ library = songs, draftId = currentId } = {}) {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify({
-        songs, setlists, draft: { id: currentId, title: title.value, content: content.value, lengthText: lengthInput.value, genreText: genreInput.value, duration, bpm, meter },
+        songs: library, setlists, draft: { id: draftId, title: title.value, content: content.value, lengthText: lengthInput.value, genreText: genreInput.value, duration, bpm, meter },
         minFont: defaultMinFont, backedUp, countIn, linkMetronome
       }));
       return true;
@@ -454,11 +499,12 @@ if (typeof document !== "undefined") {
         content.value = saved.draft.content;
         currentId = songs.some(song => song.id === saved.draft.id) ? saved.draft.id : null;
         if (Number(saved.draft.duration) >= 30 && Number(saved.draft.duration) <= 1200) duration = Number(saved.draft.duration);
-        // A saved song's own tempo wins over the draft copy.
-        const tempo = songs.find(song => song.id === currentId) || saved.draft;
+        const currentSong = songs.find(song => song.id === currentId) || saved.draft;
+        const draftHasTempo = isMeter(saved.draft.meter) && (saved.draft.bpm === null || isBpm(saved.draft.bpm));
+        const tempo = draftHasTempo ? saved.draft : currentSong;
         lengthInput.value = typeof saved.draft.lengthText === "string" ? saved.draft.lengthText
-          : isSongLength(tempo.lengthSeconds) ? formatSongLength(tempo.lengthSeconds) : "";
-        genreInput.value = typeof saved.draft.genreText === "string" ? saved.draft.genreText : isGenre(tempo.genre) ? tempo.genre : "";
+          : isSongLength(currentSong.lengthSeconds) ? formatSongLength(currentSong.lengthSeconds) : "";
+        genreInput.value = typeof saved.draft.genreText === "string" ? saved.draft.genreText : isGenre(currentSong.genre) ? currentSong.genre : "";
         if (isBpm(tempo.bpm)) bpm = Number(tempo.bpm);
         if (isMeter(tempo.meter)) meter = tempo.meter;
       }
@@ -478,6 +524,7 @@ if (typeof document !== "undefined") {
     const lengthText = lengthInput.value.trim();
     const savedLength = isSongLength(saved?.lengthSeconds) ? formatSongLength(saved.lengthSeconds) : "";
     if (genreInput.value.trim() !== (isGenre(saved?.genre) ? saved.genre : "")) return true;
+    if (bpm !== (isBpm(saved?.bpm) ? Number(saved.bpm) : null) || meter !== (isMeter(saved?.meter) ? saved.meter : "4/4")) return true;
     return lengthText !== savedLength || (saved ? saved.title !== title.value || saved.content !== content.value : Boolean(title.value || content.value));
   }
 
@@ -631,7 +678,7 @@ if (typeof document !== "undefined") {
       }
       if (song.id === currentId) load.setAttribute("aria-current", "true");
       load.addEventListener("click", () => {
-        const target = `#/song/${encodeURIComponent(song.id)}`;
+        const target = songRoute(song.id);
         if (location.hash === target) route();
         else location.hash = target;
       });
@@ -859,6 +906,13 @@ if (typeof document !== "undefined") {
   stepperHold($("duration-down"), () => setDuration(duration - 15));
   stepperHold($("duration-up"), () => setDuration(duration + 15));
   $("save-song").addEventListener("click", () => {
+    const editing = viewMode === "edit";
+    if (!editing && viewMode !== "add") return;
+    const existing = editing ? songs.find(song => song.id === editSongId) : null;
+    if (editing && (!existing || existing.id !== currentId)) {
+      notify("This song is no longer available to edit.", true);
+      return;
+    }
     if (!content.value.length) { notify("Add some song text before saving.", true); return; }
     const lengthSeconds = parseSongLength(lengthInput.value);
     if (lengthInput.value.trim() && lengthSeconds === null) {
@@ -866,29 +920,31 @@ if (typeof document !== "undefined") {
       lengthInput.focus();
       return;
     }
-    const existing = songs.find(song => song.id === currentId);
-    const song = existing || { id: newId(), duration, ...tempoFields() };
-    song.title = title.value;
-    song.content = content.value;
-    if (lengthSeconds === null) delete song.lengthSeconds;
-    else song.lengthSeconds = lengthSeconds;
+    const song = existing || downloadedDraft || { id: newId() };
     lengthInput.value = lengthSeconds === null ? "" : formatSongLength(lengthSeconds);
-    const genre = genreInput.value.trim();
-    if (genre) song.genre = genre;
-    else delete song.genre;
-    genreInput.value = genre;
-    if (!existing) { currentId = song.id; songs.unshift(song); }
-    updateDetailControls();
-    if (persist()) notify("Saved to your library.");
+    genreInput.value = genreInput.value.trim();
+    const changes = {
+      title: title.value, content: content.value, duration,
+      lengthSeconds: lengthSeconds ?? undefined, genre: genreInput.value || undefined,
+      bpm: bpm ?? undefined, meter: meter === "4/4" ? undefined : meter,
+    };
+    const updated = { ...song, ...changes };
+    const library = existing ? songs.map(entry => entry === existing ? updated : entry) : [updated, ...songs];
+    if (!persist({ library, draftId: song.id })) return;
+    Object.assign(song, changes);
+    if (!existing) songs.unshift(song);
+    currentId = song.id;
+    downloadedDraft = null;
+    resetDetails(song);
     renderLibrary();
+    if (!editing) cancelAcquisition();
+    notify(editing ? "Changes saved." : "Saved to your library.");
+    location.replace(editing ? backTarget() : songRoute(song.id));
   });
   $("new-song").addEventListener("click", () => {
-    if (!mayReplace()) return;
-    currentId = null; title.value = ""; content.value = ""; duration = 180; bpm = null; meter = "4/4";
-    minFont.value = defaultMinFont;
-    resetDetails();
-    updateTempoControls(true);
-    persist(); renderLibrary(); resetScroll(); scheduleRender(); title.focus();
+    if (viewMode !== "add" || !openDraft({ title: "", content: "" })) return;
+    cancelAcquisition();
+    title.focus();
   });
   async function readPdf(file) {
     try {
@@ -901,8 +957,9 @@ if (typeof document !== "undefined") {
     }
   }
 
-  function openSong(song) {
+  function openDraft(song) {
     if (!mayReplace()) return false;
+    downloadedDraft = null;
     currentId = null; title.value = song.title; content.value = song.content; duration = 180; bpm = null; meter = "4/4";
     minFont.value = defaultMinFont;
     resetDetails();
@@ -916,16 +973,25 @@ if (typeof document !== "undefined") {
   $("file-input").addEventListener("change", async event => {
     const file = event.target.files[0];
     event.target.value = "";
-    if (!file) return;
-    const request = ++fileRequest;
+    if (!file || viewMode !== "add") return;
+    cancelAcquisition();
+    const request = fileRequest;
     try {
       const song = /\.pdf$/i.test(file.name) ? await readPdf(file) : parseSongFile(file.name, await file.text());
-      if (request === fileRequest) openSong(song);
-    } catch (error) { notify(error.message || "Could not read this file.", true); }
+      if (request === fileRequest) openDraft(song);
+    } catch (error) {
+      if (request === fileRequest) notify(error.message || "Could not read this file.", true);
+    }
   });
   const STEPS = ["search", "selected", "generate", "read"];
   const STEP_FILL = { search: 12, selected: 35, generate: 55, read: 88 };
   let download = null;
+
+  function cancelAcquisition() {
+    fileRequest++;
+    download?.abort.abort();
+    $("download-progress").hidden = true;
+  }
 
   function progressStep(step, text) {
     const index = STEPS.indexOf(step);
@@ -992,24 +1058,7 @@ if (typeof document !== "undefined") {
     }
   }
 
-  function keepDownload() {
-    const existing = songs.find(song => song.title === title.value && song.content === content.value);
-    const song = existing || { id: newId(), title: title.value, content: content.value, duration, ...tempoFields() };
-    currentId = song.id;
-    if (existing) {
-      minFont.value = isMinFont(song.minFont) ? song.minFont : defaultMinFont;
-      resetDetails(song);
-      // Its own tempo replaces the blank one openSong set.
-      bpm = isBpm(song.bpm) ? Number(song.bpm) : null;
-      meter = isMeter(song.meter) ? song.meter : "4/4";
-      updateTempoControls();
-    } else songs.unshift(song);
-    const saved = persist();
-    return { song, saved, note: saved ? (existing ? "It was already in your library." : "Saved to your library.")
-      : "It couldn't be saved automatically; storage may be full." };
-  }
-
-  const activeSong = () => songs.find(song => song.id === currentId);
+  const activeSong = () => songs.find(song => song.id === currentId) || downloadedDraft;
   const songMatches = (song, filter) => [song.title || "Untitled song", isGenre(song.genre) ? song.genre : ""]
     .some(text => text.toLocaleLowerCase().includes(filter));
 
@@ -1066,8 +1115,8 @@ if (typeof document !== "undefined") {
           detail.status.textContent = detail === details.bpm ? "No clear match. Try the metronome’s list." : "Not found. Enter it by hand.";
         } else {
           detail.fill(value);
-          if (detail === details.bpm) saveTempo(); else persist();
-          detail.status.textContent = detail === details.bpm ? "Found and saved." : "Found. Save to keep it.";
+          persist();
+          detail.status.textContent = "Found. Save to keep it.";
         }
       } catch (error) {
         if (detail.manual === request) detail.status.textContent = error instanceof TypeError ? "Couldn’t reach the local app." : error.message;
@@ -1080,41 +1129,42 @@ if (typeof document !== "undefined") {
     });
   }
 
-  // After a download, look up whatever the song is missing. Failures are only
-  // a notice, and anything the user edits meanwhile wins.
+  // The draft keeps the same identity if saved while the lookup is in flight.
   async function fillDownloadedDetails(song, lookupTitle) {
     const name = song.title;
+    const isKept = () => downloadedDraft === song || songs.includes(song);
     const missing = Object.values(details).filter(detail => !detail.valid(song[detail.field]) && !detail.pending.has(song));
     const outcomes = await Promise.all(missing.map(async detail => {
       const pending = { edited: false };
-      const canApply = () => songs.includes(song) && song.title === name && !detail.valid(song[detail.field]) && !pending.edited;
+      const canApply = () => isKept() && song.title === name && !detail.valid(song[detail.field]) && !pending.edited;
       detail.pending.set(song, pending);
-      if (song.id === currentId) detail.status.textContent = "Looking up…";
+      if (song === activeSong()) detail.status.textContent = "Looking up…";
       updateDetailControls();
       try {
         const value = await fetchDetail(detail, lookupTitle);
         if (!canApply()) return { applied: false };
         if (value === null) return { missed: detail.name };
         song[detail.field] = value;
-        if (song.id === currentId) detail.fill(value);
+        if (song === activeSong()) detail.fill(value);
         return { applied: true };
       } catch (error) {
         console.warn(`Couldn’t look up ${detail.name}:`, error);
         return canApply() ? { missed: detail.name } : { applied: false };
       } finally {
         detail.pending.delete(song);
-        if (song.id === currentId && !pending.edited) detail.status.textContent = "";
+        if (song === activeSong() && !pending.edited) detail.status.textContent = "";
         updateDetailControls();
       }
     }));
-    if (outcomes.some(outcome => outcome.applied) && persist()) {
+    if (!isKept()) return;
+    if (outcomes.some(outcome => outcome.applied) && persist() && songs.includes(song)) {
       renderLibrary();
       if (viewMode === "set") renderSetlist();
     }
     const missed = outcomes.map(outcome => outcome.missed).filter(Boolean);
     if (missed.length) {
       const list = missed.length > 1 ? `${missed.slice(0, -1).join(", ")} or ${missed.at(-1)}` : missed[0];
-      notify(`Song saved, but couldn’t find its ${list}. You can add ${missed.length > 1 ? "them" : "it"} by hand.`);
+      notify(`Couldn’t find the song’s ${list}. You can add ${missed.length > 1 ? "them" : "it"} by hand.`);
     }
   }
 
@@ -1196,7 +1246,7 @@ if (typeof document !== "undefined") {
   $("download-form").addEventListener("submit", async event => {
     event.preventDefault();
     const query = $("download-query").value.trim();
-    if (!query || download) return;
+    if (viewMode !== "add" || !query || download) return;
     const request = ++fileRequest;
     const started = Date.now();
     download = { abort: new AbortController(), timer: 0 };
@@ -1240,13 +1290,13 @@ if (typeof document !== "undefined") {
         ? { title: result.title, content: result.text.replace(/\n+$/, "") }
         : await readPdf(new File([Uint8Array.from(atob(result.pdf), char => char.charCodeAt(0))], `${result.title}.pdf`, { type: "application/pdf" }));
       if (request !== fileRequest) return;
-      if (!openSong(song)) { progressFinish("done", "Download kept aside", "The current unsaved text was kept."); return; }
-      const kept = keepDownload();
-      renderLibrary();
-      progressFinish("done", `Ready: ${song.title}`, kept.note);
-      if (kept.saved) void fillDownloadedDetails(kept.song, result.title);
+      if (!openDraft(song)) { progressFinish("done", "Download not loaded", "The current unsaved text was kept."); return; }
+      downloadedDraft = { id: newId(), title: song.title };
+      progressFinish("done", `Ready to review: ${song.title}`, "Choose Save to library if you want to keep this song.");
+      void fillDownloadedDetails(downloadedDraft, result.title);
       setTimeout(() => { if (!download && request === fileRequest) $("download-progress").hidden = true; }, 4000);
     } catch (error) {
+      if (request !== fileRequest) return;
       if (error.name === "AbortError") { $("download-progress").hidden = true; notify("Download cancelled."); return; }
       progressFinish("error", "Download failed",
         error instanceof TypeError ? "Could not reach the download server. Is it still running?" : error.message);
@@ -1257,20 +1307,23 @@ if (typeof document !== "undefined") {
     }
   });
   $("progress-cancel").addEventListener("click", () => {
-    if (download) download.abort.abort();
+    if (download) { cancelAcquisition(); notify("Download cancelled."); }
     else $("download-progress").hidden = true;
   });
   const NOTICE_KEY = "songbook-screen/web-notice-dismissed";
-  function showWebOnlyNotice() {
-    $("workspace-intro").textContent = "Import or paste a song. It's saved to your library on this device.";
-    $("bpm-offline-note").hidden = false;
-    $("song-details-web-note").hidden = false;
-    let dismissed = false;
-    try { dismissed = localStorage.getItem(NOTICE_KEY) === "1"; } catch {}
-    $("web-notice").hidden = dismissed;
+  function updateWorkspace() {
+    const adding = viewMode === "add", editing = viewMode === "edit";
+    $("workspace-heading").textContent = editing ? "Edit song" : "Add a song";
+    $("workspace-intro").textContent = editing ? "Update the song text or details."
+      : `${webOnly ? "Import or paste" : "Download, import, or paste"} a song. Save it to keep it in your library.`;
+    $("download-form").hidden = !adding || !lookupAvailable;
+    $("web-notice").hidden = !adding || !webOnly || webNoticeDismissed;
+    $("import-song-control").hidden = $("import-hint").hidden = $("new-song").hidden = !adding;
+    $("save-song").textContent = editing ? "Save changes" : "Save to library";
   }
   $("web-notice-dismiss").addEventListener("click", () => {
-    $("web-notice").hidden = true;
+    webNoticeDismissed = true;
+    updateWorkspace();
     try { localStorage.setItem(NOTICE_KEY, "1"); } catch {}
   });
   $("web-notice-paste").addEventListener("click", () => {
@@ -1283,9 +1336,16 @@ if (typeof document !== "undefined") {
     ? Promise.resolve(null)
     : fetch("api/status", { cache: "no-store" }).then(response => response.ok ? response.json() : null).catch(() => null)
   ).then(data => {
-    if (!data) return showWebOnlyNotice();
+    if (!data) {
+      webOnly = true;
+      try { webNoticeDismissed = localStorage.getItem(NOTICE_KEY) === "1"; } catch {}
+      $("bpm-offline-note").hidden = false;
+      $("song-details-web-note").hidden = false;
+      updateWorkspace();
+      return;
+    }
     lookupAvailable = true;
-    $("download-form").hidden = false;
+    updateWorkspace();
     $("bpm-lookup").hidden = false;
     $("fill-library-details").hidden = homeTab !== "songs";
     $("fill-setlist-details").hidden = viewMode !== "set";
@@ -1302,16 +1362,15 @@ if (typeof document !== "undefined") {
   // timer, so the beat stays steady even when the page is busy.
   let audio = null, metro = null, countingIn = false, pulseFrame = 0, taps = [];
   const effectiveBpm = () => bpm ?? 100;
-  const tempoFields = () => ({ ...(bpm ? { bpm } : {}), ...(meter !== "4/4" ? { meter } : {}) });
 
   function saveTempo() {
-    const song = songs.find(entry => entry.id === currentId);
-    if (song) {
+    const song = activeSong();
+    if (song && viewMode === "reader") {
       if (bpm) song.bpm = bpm; else delete song.bpm;
       if (meter !== "4/4") song.meter = meter; else delete song.meter;
-      const pending = details.bpm.pending.get(song);
-      if (pending) pending.edited = true;
     }
+    const pending = details.bpm.pending.get(song);
+    if (pending) pending.edited = true;
     persist();
   }
 
@@ -1641,7 +1700,7 @@ if (typeof document !== "undefined") {
   $("metadata-cancel").addEventListener("click", () => metadataBatch?.abort());
   $("setlist-prev").addEventListener("click", () => stepSetlist(-1));
   $("setlist-next").addEventListener("click", () => stepSetlist(1));
-  $("edit-current").addEventListener("click", () => { location.hash = "#/add"; });
+  $("edit-current").addEventListener("click", () => { location.hash = editRoute(currentId, currentSet); });
   $("fullscreen-toggle").addEventListener("click", () => {
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     else document.documentElement.requestFullscreen().catch(() => notify("Full screen is not available here.", true));

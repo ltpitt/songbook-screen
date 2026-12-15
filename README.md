@@ -129,7 +129,7 @@ offline support).
 The app opens on your library: pick a song to read it full screen, or use the
 search box to filter by title or genre. Choose **Add song** to download, import, or paste a new
 one; **‹ Library** (or Escape) takes you back. Every view has its own address
-(`#/`, `#/sets`, `#/add`, `#/song/<id>`, `#/set/<id>`, `#/set/<id>/<n>`), so
+(`#/`, `#/sets`, `#/add`, `#/song/<id>`, `#/edit/<id>`, `#/set/<id>`, `#/set/<id>/<n>`), so
 you can bookmark a song or a setlist and the browser's back button works.
 
 Songs and setlists are listed A–Z (ignoring a leading "The"); songs inside a
@@ -138,10 +138,11 @@ label in the top-right corner. The library and setlists show any saved genre,
 BPM and recording length with each song (for example `Britpop · 87 BPM · 4:18`).
 
 The song editor has optional **Song details**: **Length** (such as `4:18`),
-**Genre** and **BPM**. Length and genre are kept when you choose **Save to
-library**. BPM is the same value as the metronome tempo and is saved as soon as
-you change it. All three travel in backups. Setlists show estimated music time
-for songs with a length and count any entries without one. The estimate
+**Genre** and **BPM**. These details are kept when you choose **Save to
+library** or **Save changes**. BPM is also the metronome tempo; changing it
+directly in the reader still saves immediately. All three travel in backups.
+Setlists show estimated music time for songs with a length and count any
+entries without one. The estimate
 excludes breaks, tuning and talking, and length is separate from scroll time.
 
 When the app is served by `npm start` and
@@ -150,15 +151,16 @@ Add song screen shows a **Download from Ultimate Guitar** box. Type a search
 such as `wonderwall oasis`, optionally pick a tab type, and choose
 **Download**. The
 server runs `ugpdf`, which fetches the song as plain text (with ugpdf 1.1+;
-older versions produce a PDF that the app converts back to text). The song
-is saved to your library on this device and is available offline. When the
-download finishes, scroll down to the reader when you're ready. A progress panel
-shows each step as it happens: searching,
-the tab that was picked, and getting the song. You can cancel at any
+older versions produce a PDF that the app converts back to text). The download
+opens a draft, not a library entry. Review the song and choose **Save to
+library** only if you want to keep it for offline use. If it isn't the right song,
+choose **New song** to clear the draft, or search again. Scroll down to preview
+it when you're ready. A progress panel shows each step as it happens:
+searching, the tab that was picked, and getting the song. You can cancel at any
 point. Downloads take about 10–20 seconds. When Ultimate Guitar doesn't
 respond, the server retries on its own, up to three attempts in total.
 
-After saving a download, the local app looks up any missing song details
+After downloading, the local app looks up any missing song details
 online, using the artist and song title (never the song text):
 
 - **Length**: Deezer, SongBPM and MusicBrainz must agree within 5 seconds.
@@ -171,8 +173,8 @@ online, using the artist and song title (never the song text):
   online** in the metronome. If the click feels twice as fast or slow, use ½ or
   ×2 there.
 
-Details that can't be found stay blank and one message lists them; the song is
-saved either way. Values you already have or type while the lookup runs are
+Details that can't be found stay blank and one message lists them; you can
+still save the song. Values you already have or type while the lookup runs are
 never replaced. On the local app, each empty field has a **Find** button to
 retry, which also works for an imported or pasted song with a title like
 `Oasis – Wonderwall`. On GitHub Pages, enter details by hand; saved details and
@@ -201,8 +203,10 @@ used offline.
    a UTF-8 `.txt` file, or a supported `.json` file. You can also paste or edit
    song text directly.
 2. Check the text and spacing, then save it to the library if you want to keep
-   it. Pick the song from the library to read it full screen; **Edit song**
-   brings it back into the editor.
+   it. To update a saved song, open it from the library or a setlist and
+   choose **Edit song**. Download and import are only available under
+   **Add song**. **Save changes** updates the existing entry and returns you
+   to the song, at the same setlist position if you opened it from a setlist.
 3. Set the minimum text size. Each saved song remembers its own setting; songs
    without one use the existing default. These settings are included in backups.
    The reader tries larger sizes and columns first;

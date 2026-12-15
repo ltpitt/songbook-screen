@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chooseLayout, splitColumns, scrollPosition, parseSongFile, wrapSong, wrapChordPair, wrapLine, expandTabs, isTabLine, buildBackup, parseBackup, mergeBackup, clickInterval, clickAccent, tapTempo, byName, parseSongLength, setlistLengthSummary, songMeta } from "./app.js";
+import { chooseLayout, splitColumns, scrollPosition, parseSongFile, wrapSong, wrapChordPair, wrapLine, expandTabs, isTabLine, buildBackup, parseBackup, mergeBackup, clickInterval, clickAccent, tapTempo, byName, parseSongLength, setlistLengthSummary, songMeta, resolveEditRoute } from "./app.js";
 
 test("fitting chooses the largest readable size and keeps columns in reading order", () => {
   const lines = ["A", "", "  B", "C", "D", "E"];
@@ -23,6 +23,19 @@ test("columns keep a chord line with the lyrics following it", () => {
   assert.deepEqual(columns.map(column => column.length), [6, 8]);
   assert.equal(columns[1][0], "C");
   assert.deepEqual(columns.flat(), lines);
+});
+
+test("edit routes target an existing song and retain its exact setlist occurrence", () => {
+  const song = { id: "song/a" };
+  const songs = [song, { id: "b" }];
+  const setlists = [{ id: "set/1", songIds: [song.id, "b", song.id] }];
+
+  assert.deepEqual(resolveEditRoute("#/edit/song%2Fa/set%2F1/3", songs, setlists),
+    { song, set: { id: "set/1", index: 2 } });
+  assert.deepEqual(resolveEditRoute("#/edit/song%2Fa/set%2F1/2", songs, setlists), { song, set: null });
+  assert.deepEqual(resolveEditRoute("#/edit/song%2Fa", songs, setlists), { song, set: null });
+  assert.equal(resolveEditRoute("#/edit/missing/set%2F1/1", songs, setlists), null);
+  assert.equal(resolveEditRoute("#/edit/%", songs, setlists), null);
 });
 
 test("scroll progression handles elapsed time and clamps at either boundary", () => {
