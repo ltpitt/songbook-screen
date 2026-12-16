@@ -612,8 +612,12 @@ if (typeof document !== "undefined") {
     return true;
   }
 
+  // A button that opens a view can name the field to focus there. The field is focused
+  // as the view appears, before anything can be typed elsewhere.
+  let focusOnArrival = null;
   function route() {
-    const hash = location.hash, previous = currentSet;
+    const hash = location.hash, previous = currentSet, arrive = focusOnArrival;
+    focusOnArrival = null;
     const previousEdit = viewMode === "edit" ? editRoute(editSongId, previous) : null;
     currentSet = null;
     if (hash.startsWith("#/song/")) {
@@ -633,6 +637,7 @@ if (typeof document !== "undefined") {
         $("setlist-search").value = "";
         renderSetlist();
         setView("set");
+        arrive?.();
         return;
       }
       const index = Number(rawPosition) - 1;
@@ -653,6 +658,7 @@ if (typeof document !== "undefined") {
         return;
       }
       setView("add");
+      arrive?.();
     } else if (hash.startsWith("#/edit/")) {
       const target = resolveEditRoute(hash, songs, setlists);
       if (!target) {
@@ -2049,16 +2055,16 @@ if (typeof document !== "undefined") {
     if (await restoreBackup(signal => loadBackupUrl(url, { signal }), 15_000)) restoreUrl.value = "";
   });
   $("add-song").addEventListener("click", () => {
+    focusOnArrival = () => ($("download-form").hidden ? title : $("download-query")).focus();
     location.hash = "#/add";
-    requestAnimationFrame(() => ($("download-form").hidden ? title : $("download-query")).focus());
   });
   $("back-library").addEventListener("click", () => { location.hash = backTarget(); });
   $("new-setlist").addEventListener("click", () => {
     const set = { id: newId(), name: "", songIds: [] };
     setlists.unshift(set);
     persist();
+    focusOnArrival = () => $("setlist-name").focus();
     location.hash = setRoute(set.id);
-    requestAnimationFrame(() => $("setlist-name").focus());
   });
   $("setlist-name").addEventListener("input", () => {
     const set = setlists.find(entry => entry.id === currentSet?.id);

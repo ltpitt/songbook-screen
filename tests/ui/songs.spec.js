@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { pdfSource, text } from "../pdf-fixture.js";
-import { library, open, row, stored, storedTitles } from "./helpers.js";
+import { library, offlineReady, open, row, stored, storedTitles } from "./helpers.js";
 
 test("a new song is saved, opens in the reader and survives a reload", async ({ page }) => {
   await open(page);
@@ -51,7 +51,7 @@ test("a damaged address falls back to the library and the app still starts", asy
   await open(page, "#/song/%E0%A4%A");
   await expect(page).toHaveURL(/#\/$/);
   await expect(row(page, "Alpha Song")).toBeVisible();
-  await expect(page.locator("#offline-status")).toHaveText("Ready for offline use.");
+  await offlineReady(page);
   expect(errors).toEqual([]);
 });
 
@@ -87,4 +87,17 @@ test("a PDF is imported as text, with its chords over their words", async ({ pag
   await page.setInputFiles("#file-input", { name: "Gamma Song.pdf", mimeType: "application/pdf", buffer: Buffer.from(pdf) });
   await expect(page.getByLabel("Song title")).toHaveValue("Gamma Song");
   await expect(page.getByLabel("Song text")).toHaveValue(/^C {5,}G\nhello {2,}world$/);
+});
+
+test("Add song and New setlist put the cursor in the first field as the screen opens", async ({ page }) => {
+  await open(page);
+  await page.getByRole("button", { name: "Add song" }).click();
+  // The local app offers the download search first.
+  await expect(page.locator("#download-query")).toBeFocused();
+
+  await page.goto("./#/sets");
+  await page.getByRole("button", { name: "New setlist" }).click();
+  await expect(page.locator("#setlist-name")).toBeFocused();
+  await page.keyboard.type("Friday");
+  await expect(page.locator("#setlist-name")).toHaveValue("Friday");
 });

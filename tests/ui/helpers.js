@@ -1,3 +1,5 @@
+import { expect } from "@playwright/test";
+
 export const STORAGE_KEY = "songbook-screen/v1";
 
 export const library = (extra = {}) => ({
@@ -25,3 +27,6 @@ export async function open(page, hash = "", data = library(), extra = {}) {
 export const row = (page, name) => page.locator("#library-list li", { hasText: name });
 export const stored = page => page.evaluate(key => JSON.parse(localStorage.getItem(key)), STORAGE_KEY);
 export const storedTitles = async page => (await stored(page)).songs.map(song => song.title);
+
+// Offline setup downloads about 200 files, which can take a while on a busy machine.
+export const offlineReady = page => expect(page.locator("#offline-status")).toHaveText("Ready for offline use.", { timeout: 20_000 });

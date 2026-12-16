@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { open, stored } from "./helpers.js";
+import { offlineReady, open, stored } from "./helpers.js";
 
 test("the screen is kept awake only while a song is open", async ({ page }) => {
   await page.addInitScript(() => {
@@ -42,8 +42,10 @@ test("an update waits until the song is closed before it reloads the page", asyn
     navigator.serviceWorker.dispatchEvent(new Event("controllerchange"));
   }).catch(() => {});
   const sameLoad = () => page.evaluate(() => window.sameLoad === true).catch(() => false);
+  // The app listens for updates from the moment it reports being ready.
+  const started = () => offlineReady(page);
   await open(page, "#/song/a");
-  await page.waitForFunction(() => navigator.serviceWorker.controller);
+  await started();
 
   await update();
   await page.waitForTimeout(300);
@@ -55,7 +57,7 @@ test("an update waits until the song is closed before it reloads the page", asyn
   await expect(page).toHaveURL(/#\/$/);
 
   // In the library nothing is interrupted, so the update applies at once.
-  await page.waitForFunction(() => navigator.serviceWorker.controller);
+  await started();
   await update();
   await expect.poll(sameLoad).toBe(false);
 });
@@ -96,7 +98,7 @@ test("a downloaded update is told to take over only once the song is closed", as
   });
   const sent = () => page.evaluate(() => window.sent);
   await open(page, "#/song/a");
-  await expect(page.locator("#offline-status")).toHaveText("Ready for offline use.");
+  await offlineReady(page);
   expect(await sent()).toEqual([]);
 
   await page.getByRole("button", { name: "Back to library" }).click();
