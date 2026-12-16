@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chooseLayout, splitColumns, scrollPosition, parseSongFile, wrapSong, wrapChordPair, wrapLine, expandTabs, isTabLine, buildBackup, parseBackup, loadBackupUrl, mergeBackup, clickInterval, clickAccent, tapTempo, byName, parseSongLength, setlistLengthSummary, songMeta, resolveEditRoute, decodeRouteId, backupConflicts, transposeChord, transposeLine, transposeSong } from "./app.js";
+import { chooseLayout, splitColumns, scrollPosition, parseSongFile, wrapSong, wrapChordPair, wrapLine, expandTabs, isTabLine, buildBackup, parseBackup, loadBackupUrl, mergeBackup, clickInterval, clickAccent, tapTempo, byName, parseSongLength, setlistLengthSummary, songMeta, resolveEditRoute, decodeRouteId, backupConflicts, transposeChord, transposeLine, transposeSong, songKey, capoFret } from "./app.js";
 
 test("fitting chooses the largest readable size and keeps columns in reading order", () => {
   const lines = ["A", "", "  B", "C", "D", "E"];
@@ -319,7 +319,7 @@ test("lists sort A–Z ignoring case, accents and a leading The, without touchin
   assert.equal(items[0].title, "the Wall");
 });
 
-test("transposing moves roots and bass notes and keeps the song's sharps or flats", () => {
+test("transposing moves roots and bass notes, and the new key decides sharps or flats", () => {
   assert.equal(transposeChord("Am7", 2), "Bm7");
   assert.equal(transposeChord("D/F#", -2), "C/E");
   assert.equal(transposeChord("B", 1), "C");
@@ -328,11 +328,26 @@ test("transposing moves roots and bass notes and keeps the song's sharps or flat
   assert.equal(transposeChord("Ebmaj7/Bb", 3, true), "Gbmaj7/Db");
   assert.equal(transposeChord("A7sus4", 13), "A#7sus4");
 
-  // No flats in the song: sharps. One flat chord anywhere: flats throughout.
-  assert.deepEqual(transposeSong(["C  G  Am", "words stay as they are"], 1), ["C# G# A#m", "words stay as they are"]);
-  assert.deepEqual(transposeSong(["F  Bb", "A day in the life", "C/E"], 1), ["Gb B", "A day in the life", "Db/F"]);
+  // G down two is F, a flat key, so its fourth chord is Bb and not A#.
+  assert.deepEqual(transposeSong(["G  C  D  Em", "words stay as they are"], -2), ["F  Bb C  Dm", "words stay as they are"]);
+  // F up one is F sharp: the song had a flat, the new key has none.
+  assert.deepEqual(transposeSong(["F  Bb", "A day in the life", "C/E"], 1), ["F# B", "A day in the life", "C#/F"]);
+  assert.deepEqual(transposeSong(["Am  F  C  G"], 3), ["Cm  Ab Eb Bb"]);
   const lines = ["C  G"];
   assert.equal(transposeSong(lines, 0), lines);
+});
+
+test("the key is the scale that holds most of the chords, minor songs included", () => {
+  assert.equal(songKey(["G", "C", "D", "Em"]), 7);
+  assert.equal(songKey(["Em7", "G", "Dsus4", "A7sus4"]), 2);
+  assert.equal(songKey(["Am", "F", "C", "G"]), 0);
+  assert.equal(songKey(["A7", "D7", "E7"]), 9);
+  assert.equal(songKey(["Bb", "Eb", "F", "Gm"]), 10);
+  assert.equal(songKey([]), 0);
+});
+
+test("a capo is suggested only on a fret a guitarist would use", () => {
+  assert.deepEqual([-2, -7, -8, 0, 2, 5, 11].map(capoFret), [2, 7, null, null, null, 7, 1]);
 });
 
 test("transposed chords stay over their words and only chord lines change", () => {
@@ -341,7 +356,10 @@ test("transposed chords stay over their words and only chord lines change", () =
   assert.equal(transposeLine("A B   C", 1), "A# C  C#");
   assert.equal(transposeLine("| C | G |  N.C.  (x2)", 2), "| D | A |  N.C.  (x2)");
   assert.equal(transposeLine("\tC\tG", 2), "    D   A");
-  for (const line of ["Today is gonna be the day", "A day in the life", "e|--3--2--|", "[Verse 1]", "x2", "", "am  em"]) {
+  // A label may lead the line; a sentence that merely ends in chords may not.
+  assert.equal(transposeLine("Intro:  C  G  Am", 2), "Intro:  D  A  Bm");
+  assert.equal(transposeLine("Verse 2: |: C G :|", 2), "Verse 2: |: D A :|");
+  for (const line of ["Today is gonna be the day", "A day in the life", "e|--3--2--|", "[Verse 1]", "x2", "", "am  em", "Then she said to me: A"]) {
     assert.equal(transposeLine(line, 3), line);
   }
 });

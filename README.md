@@ -224,8 +224,11 @@ used offline.
    **Transpose** (−/+) moves the chords up or down a semitone at a time, up to
    11 either way. Only lines made of chords change; lyrics, tabs and the saved
    text stay as they are, and chords keep their place over the words. Each
-   song remembers its setting, and it travels in backups. A song written with
-   flats is shown with flats, any other with sharps.
+   song remembers its setting, and it travels in backups. A chord line may
+   start with a short label such as `Intro:`. Sharps or flats follow the key
+   the song lands in, so G moved down two semitones shows Bb, not A#. When a
+   capo on frets 1 to 7 would bring the new chords back to the original pitch,
+   the control says which fret.
 4. Start or pause automatic scrolling. Set **Scroll the song in** to roughly
    the song's length (−/+ step by 15 seconds, hold to repeat); the page then
    scrolls top to bottom in exactly that time, on any device at any text

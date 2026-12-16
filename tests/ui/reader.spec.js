@@ -74,6 +74,12 @@ test("transposing shifts the chords on screen, is remembered and leaves the save
   const song = (await stored(page)).songs.find(entry => entry.id === "a");
   expect(song).toMatchObject({ content: "C  G\nfirst song words", transpose: 2 });
 
+  // Four semitones down from +2 is two below the original, which a capo on fret 2 undoes.
+  const down = page.getByRole("button", { name: "Transpose down a semitone" });
+  for (let i = 0; i < 4; i++) await down.click();
+  await expect(page.locator("#song-display")).toContainText("Bb F\nfirst song words");
+  await expect(page.locator("#transpose-label")).toHaveText("Transpose (capo 2 for the original key)");
+
   // Another song starts in its own key.
   await page.goto("./#/song/b");
   await expect(page.locator("#song-display")).toContainText("Am  F");

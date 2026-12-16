@@ -69,45 +69,80 @@ export function wrapLine(line, maxChars) {
 const NOTES = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 const SHARP_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 const FLAT_NAMES = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"];
+// Major keys written with flats (C, F, Bb, Eb, Ab, Db). C has no black notes of its own,
+// and the chords songs borrow in it are mostly flat ones, such as Bb.
+const FLAT_KEYS = [0, 5, 10, 3, 8, 1];
 // Marks that may stand among the chords of a chord line: bar lines, repeats, "N.C.".
 const CHORD_FILLER = /^(?:\|+|\|:|:\||%|[-–~]+|\*+|N\.?C\.?|\(?x\d+\)?|\(?\d+x\)?)$/i;
+const isChordName = token => /^[A-G]/.test(token) && CHORD.test(token);
 const isTranspose = value => Number.isInteger(value) && Math.abs(value) <= 11;
+const pitch = (letter, accidental) => NOTES[letter] + (accidental === "" ? 0 : "#♯".includes(accidental) ? 1 : -1);
 
 // Moves a chord by `steps` semitones: its root and any bass note after a slash.
 export function transposeChord(chord, steps, flats = false) {
-  return chord.replace(/(^|\/)([A-G])([#b♯♭]?)/g, (_, lead, letter, accidental) => {
-    const note = NOTES[letter] + (accidental === "" ? 0 : "#♯".includes(accidental) ? 1 : -1);
-    return lead + (flats ? FLAT_NAMES : SHARP_NAMES)[(((note + steps) % 12) + 12) % 12];
-  });
+  return chord.replace(/(^|\/)([A-G])([#b♯♭]?)/g, (_, lead, letter, accidental) =>
+    lead + (flats ? FLAT_NAMES : SHARP_NAMES)[(((pitch(letter, accidental) + steps) % 12) + 12) % 12]);
 }
 
-// The words of a line made only of chords (and the marks above), or null for any other line.
-function chordLineTokens(line) {
-  const tokens = [...expandTabs(line).matchAll(/\S+/g)];
-  const isChord = token => /^[A-G]/.test(token) && CHORD.test(token);
-  if (!tokens.some(([token]) => isChord(token))) return null;
-  return tokens.every(([token]) => isChord(token) || CHORD_FILLER.test(token)) ? tokens : null;
+// Splits a line made only of chords (and the marks above) into what comes before the
+// first chord and the chords themselves; null for any other line. A short label such
+// as "Intro:" or "Verse 2:" may come first.
+function chordLine(line) {
+  const expanded = expandTabs(line), tokens = [...expanded.matchAll(/\S+/g)];
+  const label = tokens.slice(0, 3).findIndex(([token]) => token.endsWith(":") && !CHORD_FILLER.test(token)) + 1;
+  const chords = tokens.slice(label);
+  if (!chords.some(([token]) => isChordName(token))) return null;
+  if (!chords.every(([token]) => isChordName(token) || CHORD_FILLER.test(token))) return null;
+  return { lead: expanded.slice(0, chords[0].index), chords };
 }
 
 // Transposes a line of chords and leaves every other line alone. Each chord keeps its
 // column, so it stays over its syllable; a longer name only pushes the next chord along
 // when the two would touch.
 export function transposeLine(line, steps, flats = false) {
-  const tokens = chordLineTokens(line);
-  if (!tokens) return line;
-  let out = "";
-  for (const token of tokens) {
+  const parsed = chordLine(line);
+  if (!parsed) return line;
+  let out = parsed.lead;
+  parsed.chords.forEach((token, position) => {
     const text = CHORD_FILLER.test(token[0]) ? token[0] : transposeChord(token[0], steps, flats);
-    out = out.padEnd(Math.max(token.index, out ? out.length + 1 : 0)) + text;
-  }
+    out = out.padEnd(position ? Math.max(token.index, out.length + 1) : token.index) + text;
+  });
   return out;
 }
 
-// A song written with flats keeps flats; any other song is spelled with sharps.
+// The major key (0 = C … 11 = B) whose I, IV, V, ii, iii and vi chords cover most of the
+// song; a song in a minor key gets its relative major, which is spelled the same way.
+// Starting or ending on the home chord breaks ties.
+export function songKey(chords) {
+  const parsed = chords.map(chord => {
+    const [, letter, accidental, rest] = /^([A-G])([#b♯♭]?)(.*)$/.exec(chord);
+    return { note: pitch(letter, accidental), minor: /^m(?!aj)/.test(rest) };
+  });
+  let best = 0, bestScore = -1;
+  // Keys with fewer sharps or flats win a tie.
+  for (const key of [0, 7, 5, 2, 10, 9, 3, 4, 8, 11, 1, 6]) {
+    const degree = chord => (chord.note - key + 12) % 12;
+    const fits = chord => (chord.minor ? [2, 4, 9] : [0, 5, 7]).includes(degree(chord));
+    const home = chord => chord && degree(chord) === (chord.minor ? 9 : 0);
+    const score = parsed.filter(fits).length + (home(parsed[0]) ? 0.5 : 0) + (home(parsed.at(-1)) ? 0.5 : 0);
+    if (score > bestScore) { best = key; bestScore = score; }
+  }
+  return best;
+}
+
+// Sharps or flats follow the key the song lands in: Bb in F, F# in D.
 export function transposeSong(lines, steps) {
   if (!steps) return lines;
-  const flats = lines.some(line => chordLineTokens(line)?.some(([token]) => /(?:^|\/)[A-G][b♭]/.test(token)));
+  const chords = lines.flatMap(line => chordLine(line)?.chords.map(([token]) => token).filter(isChordName) ?? []);
+  const flats = FLAT_KEYS.includes((((songKey(chords) + steps) % 12) + 12) % 12);
   return lines.map(line => transposeLine(line, steps, flats));
+}
+
+// The capo fret that brings the transposed chords back to the original pitch, when
+// that fret is a practical one.
+export function capoFret(steps) {
+  const fret = ((-steps % 12) + 12) % 12;
+  return fret >= 1 && fret <= 7 ? fret : null;
 }
 
 // Display-time wrapping: chord/lyric pairs break together, guitar tab lines
@@ -1024,6 +1059,8 @@ if (typeof document !== "undefined") {
     $("reading-title").textContent = (title.value || "Untitled song").toLocaleUpperCase();
     $("font-output").textContent = `${minFont.value} px`;
     $("transpose-value").textContent = transpose > 0 ? `+${transpose}` : transpose < 0 ? `−${-transpose}` : "0";
+    const capo = capoFret(transpose);
+    $("transpose-label").textContent = capo ? `Transpose (capo ${capo} for the original key)` : "Transpose";
     const hasText = content.value.length > 0;
     $("reader-empty").hidden = hasText;
     display.replaceChildren();
