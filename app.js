@@ -1781,12 +1781,9 @@ if (typeof document !== "undefined") {
     const song = songs.find(entry => entry.id === set?.songIds[0]);
     if (!song || !loadSong(song)) return;
     location.hash = setRoute(set.id, 1);
+    // Browsers without full screen, such as iPhone Safari, just open the reader.
     if (!document.fullscreenElement) {
-      if (document.documentElement.requestFullscreen) {
-        document.documentElement.requestFullscreen().catch(() => notify("Full screen is not available here.", true));
-      } else {
-        notify("Full screen is not available here.", true);
-      }
+      document.documentElement.requestFullscreen?.().catch(() => notify("Full screen is not available here.", true));
     }
   });
   $("setlist-delete").addEventListener("click", () => {
