@@ -114,6 +114,21 @@ test("failed precaching does not skip waiting; updates only delete this app's ol
   assert.deepEqual(deleted, [prefix + "old"]);
 });
 
+test("an update is cached in full, then waits for the app's go-ahead to take over", async () => {
+  let skippedWaiting = false, pending;
+  const { events } = worker(undefined, {
+    skipWaiting: async () => { skippedWaiting = true; },
+    caches: { open: async () => ({ addAll: async () => {} }) },
+  });
+  events.install({ waitUntil: promise => { pending = promise; } });
+  await pending;
+  assert.equal(skippedWaiting, false);
+  events.message({ data: "something else" });
+  assert.equal(skippedWaiting, false);
+  events.message({ data: "activate" });
+  assert.equal(skippedWaiting, true);
+});
+
 test("builds are reproducible and release identity is included", async () => {
   const other = pathToFileURL(join(directory, "second-build") + "/");
   await buildPages(other);

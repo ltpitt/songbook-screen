@@ -85,3 +85,20 @@ test("transposing shifts the chords on screen, is remembered and leaves the save
   await expect(page.locator("#song-display")).toContainText("Am  F");
   await expect(page.locator("#transpose-value")).toHaveText("0");
 });
+
+test("a downloaded update is told to take over only once the song is closed", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.sent = [];
+    const waiting = { state: "installed", addEventListener() {}, postMessage: message => window.sent.push(message) };
+    const registration = { installing: null, waiting, active: {}, addEventListener() {} };
+    navigator.serviceWorker.register = async () => registration;
+    Object.defineProperty(navigator.serviceWorker, "ready", { value: Promise.resolve(registration) });
+  });
+  const sent = () => page.evaluate(() => window.sent);
+  await open(page, "#/song/a");
+  await expect(page.locator("#offline-status")).toHaveText("Ready for offline use.");
+  expect(await sent()).toEqual([]);
+
+  await page.getByRole("button", { name: "Back to library" }).click();
+  await expect.poll(sent).toEqual(["activate"]);
+});

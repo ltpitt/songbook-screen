@@ -537,10 +537,13 @@ if (typeof document !== "undefined") {
     }
   }
 
-  // An update reloads the page to run the new version, but never in the middle of a song or an edit.
-  let updateWaiting = false;
+  // A downloaded update waits (updateReady) until no song or edit is open. Then it is told
+  // to take over, and once it has (updateWaiting) the page reloads to run the new version.
+  let updateReady = null, updateWaiting = false;
   function applyUpdate() {
-    if (updateWaiting && ["home", "set", "settings"].includes(viewMode)) location.reload();
+    if (!["home", "set", "settings"].includes(viewMode)) return;
+    if (updateWaiting) location.reload();
+    else if (updateReady) { updateReady.postMessage("activate"); updateReady = null; }
   }
 
   function setView(mode) {
@@ -2237,14 +2240,19 @@ if (typeof document !== "undefined") {
       hadController = true;
     });
     navigator.serviceWorker.register("service-worker.js").then(registration => {
-      const installing = registration.installing;
-      if (installing) {
-        const checkInstallation = () => {
-          if (installing.state === "redundant" && !registration.active) failOffline();
+      const watch = worker => {
+        if (!worker) return;
+        const check = () => {
+          if (worker.state === "redundant" && !registration.active) failOffline();
+          // Installed while an earlier version is in charge: an update waiting for its turn.
+          if (worker.state === "installed" && registration.active) { updateReady = worker; applyUpdate(); }
         };
-        installing.addEventListener("statechange", checkInstallation);
-        checkInstallation();
-      }
+        worker.addEventListener("statechange", check);
+        check();
+      };
+      watch(registration.installing);
+      watch(registration.waiting);
+      registration.addEventListener("updatefound", () => watch(registration.installing));
       return navigator.serviceWorker.ready;
     }).then(() => { status.textContent = "Ready for offline use."; }).catch(failOffline);
   } else {

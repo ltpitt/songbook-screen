@@ -40,10 +40,10 @@ Open **Settings** (☰) and use **Download backup** and **Restore from file…**
 transfer or protect your songs. There is no cloud sync or backend; imported documents are not
 uploaded or added to the service-worker cache.
 
-New deployments download a complete new cache before replacing the old
-shell. An open app then reloads to run the update, but not while a song or the
-editor is open: it waits until you are back in the library, a setlist or
-Settings. Locally saved data is
+A new deployment downloads completely in the background and then waits. An
+open app switches to it and reloads only when you are in the library, a
+setlist or Settings, never while a song or the editor is open. Closing every
+window of the app also lets the update take over. Locally saved data is
 not cleared. Updates require a connection; while offline the last cached
 version keeps working.
 

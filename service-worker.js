@@ -1,5 +1,5 @@
 // Bump this version whenever deploying a changed shell or service worker.
-const CACHE_VERSION = 'v70';
+const CACHE_VERSION = 'v71';
 const SCOPE = new URL(self.registration.scope);
 const CACHE_PREFIX = `songbook-shell:${encodeURIComponent(SCOPE.href)}:`;
 const CACHE_NAME = `${CACHE_PREFIX}${CACHE_VERSION}`;
@@ -68,8 +68,14 @@ self.addEventListener('install', (event) => {
       cache: 'reload',
       redirect: 'error',
     })));
-    await self.skipWaiting();
+    // A first install starts serving at once. An update waits here until an open app
+    // says it is safe (see the message handler) or until every window has closed, so a
+    // page never runs old scripts against the new cache.
   })());
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data === 'activate') self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
