@@ -268,6 +268,8 @@ only images need OCR first; if a page has no extractable text the app warns you
 to check the original.
 
 The draft, settings, and saved songs are stored in the browser on this device.
+With the app open in more than one tab or window, songs and setlists saved in
+one appear in the others.
 They are not synced, and clearing browser data can remove them. Open **Settings**
 from the **☰** button in the library. **Download backup** exports your saved
 songs, song details and reading settings, and setlists as a JSON file

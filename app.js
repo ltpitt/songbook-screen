@@ -1868,6 +1868,27 @@ if (typeof document !== "undefined") {
   document.addEventListener("visibilitychange", () => { if (document.hidden) { pause(); stopMetronome(); } });
   window.addEventListener("resize", scheduleRender);
   window.addEventListener("hashchange", route);
+  // Another tab saved. Take over its library so this tab's next save doesn't undo it.
+  window.addEventListener("storage", event => {
+    if (event.key !== STORAGE_KEY || !event.newValue) return;
+    const shown = songs.find(song => song.id === currentId), unedited = !isDirty();
+    try { readLibrary(JSON.parse(event.newValue)); } catch { return; }
+    const song = songs.find(entry => entry.id === currentId);
+    if (shown && !song) {
+      // The open song was deleted there. Only unsaved edits are worth keeping as a draft.
+      if (unedited) setDraft({ title: "", content: "" }); else currentId = null;
+    } else if (song && unedited && JSON.stringify(song) !== JSON.stringify(shown)) {
+      showSong(song);
+      scheduleRender();
+    }
+    renderLibrary();
+    if (viewMode === "set") renderSetlist();
+    if (viewMode === "reader" && currentSet) updateSetlistNav();
+    updateTempoControls();
+    // Leave a view whose song or setlist no longer exists.
+    const setGone = currentSet && !setlists.some(set => set.id === currentSet.id);
+    if (setGone || (shown && !song && (viewMode === "reader" || viewMode === "edit"))) route();
+  });
   if ("ResizeObserver" in window) new ResizeObserver(scheduleRender).observe(view);
   // Re-measure once the bundled song font arrives, so widths match what is shown.
   if (document.fonts?.ready) document.fonts.ready.then(scheduleRender);
