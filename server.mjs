@@ -7,6 +7,16 @@ import { extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const TAB_TYPES = ["Chords", "Tab", "Bass"];
+// The only files (or folders) a browser needs. The Pages build publishes the same set.
+export const PUBLIC_FILES = [
+  "index.html", "styles.css", "app.js", "pdf-import.js", "manifest.webmanifest", "service-worker.js",
+  "icons", "fonts",
+  "node_modules/pdfjs-dist/build/pdf.mjs",
+  "node_modules/pdfjs-dist/build/pdf.worker.mjs",
+  "node_modules/pdfjs-dist/standard_fonts",
+  "node_modules/pdfjs-dist/cmaps",
+  "node_modules/pdfjs-dist/LICENSE",
+];
 const MIME = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8", ".json": "application/json", ".webmanifest": "application/manifest+json",
@@ -116,7 +126,7 @@ function run(command, args, { timeout, signal, onLine = () => {} }) {
   });
 }
 
-export function createSongbookServer({ root = fileURLToPath(new URL(".", import.meta.url)), ugpdf = "ugpdf", timeout = 180_000, attempts = 3, fetch: fetchImpl = globalThis.fetch, musicBrainzDelay = 1100 } = {}) {
+export function createSongbookServer({ root = fileURLToPath(new URL(".", import.meta.url)), publicFiles = PUBLIC_FILES, ugpdf = "ugpdf", timeout = 180_000, attempts = 3, fetch: fetchImpl = globalThis.fetch, musicBrainzDelay = 1100 } = {}) {
   root = resolve(root);
   let busy = false;
   let available = null;
@@ -358,7 +368,10 @@ export function createSongbookServer({ root = fileURLToPath(new URL(".", import.
   async function serveStatic(req, res) {
     const pathname = decodeURIComponent(new URL(req.url, "http://localhost").pathname);
     const file = resolve(root, `.${pathname === "/" ? "/index.html" : pathname}`);
-    if ((file !== root && !file.startsWith(root + sep)) || file.slice(root.length).split(sep).some(part => part.startsWith("."))) {
+    const parts = file.slice(root.length + 1).split(sep);
+    // The folder may hold notes, logs and source; only the listed files and folders are served.
+    const listed = publicFiles.some(entry => entry.split("/").every((part, index) => parts[index] === part));
+    if (!file.startsWith(root + sep) || !listed || parts.some(part => part.startsWith("."))) {
       res.writeHead(404).end("Not found");
       return;
     }

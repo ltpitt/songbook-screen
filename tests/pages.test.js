@@ -31,7 +31,7 @@ before(async () => {
   output = pathToFileURL(join(directory, "songbook-screen") + "/");
   await buildPages(output);
   source = await readFile(new URL("service-worker.js", output), "utf8");
-  server = createSongbookServer({ root: directory });
+  server = createSongbookServer({ root: directory, publicFiles: ["songbook-screen"] });
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   origin = `http://127.0.0.1:${server.address().port}`;
 });

@@ -3,18 +3,12 @@ import { execFileSync } from "node:child_process";
 import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { PUBLIC_FILES } from "./server.mjs";
 
 const ROOT = new URL("./", import.meta.url);
 const DIST = new URL("dist/", ROOT);
-const FILES = [
-  "index.html", "styles.css", "app.js", "pdf-import.js", "manifest.webmanifest",
-  "icons", "fonts",
-  "node_modules/pdfjs-dist/build/pdf.mjs",
-  "node_modules/pdfjs-dist/build/pdf.worker.mjs",
-  "node_modules/pdfjs-dist/standard_fonts",
-  "node_modules/pdfjs-dist/cmaps",
-  "node_modules/pdfjs-dist/LICENSE",
-];
+// The service worker is written last, with a cache version derived from the bundle.
+const FILES = PUBLIC_FILES.filter(path => path !== "service-worker.js");
 
 export async function buildPages(destination) {
   await mkdir(destination, { recursive: true });

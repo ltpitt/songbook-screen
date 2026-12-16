@@ -119,6 +119,7 @@ app.
 `make lan` starts the server for your whole network and prints an
 `http://<your-ip>:8000/` address to open on any device on the same Wi-Fi.
 Everything works there while connected — each device keeps its own library.
+The server only hands out the app's own files, never other files in the folder.
 Two caveats: anyone on your network can reach the app, and service workers
 require HTTPS or localhost, so installing it as an app or using it offline on
 another device needs HTTPS in front (the Mac running `make start` keeps full

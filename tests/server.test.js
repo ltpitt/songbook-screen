@@ -41,6 +41,7 @@ before(async () => {
   await chmod(pdfOnly, 0o755);
   await writeFile(join(directory, "index.html"), "home");
   await writeFile(join(directory, ".secret"), "hidden");
+  await writeFile(join(directory, "notes.local.md"), "private");
   server = createSongbookServer({ root: directory, ugpdf });
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   base = `http://127.0.0.1:${server.address().port}`;
@@ -98,10 +99,11 @@ test("download reports a final failure without retrying and rejects invalid requ
   assert.equal(notJson.status, 415);
 });
 
-test("status reports ugpdf and static files exclude dotfiles", async () => {
+test("status reports ugpdf and only the app's own files are served", async () => {
   assert.deepEqual(await (await fetch(`${base}/api/status`)).json(), { ugpdf: true });
   assert.equal(await (await fetch(`${base}/`)).text(), "home");
   assert.equal((await fetch(`${base}/.secret`)).status, 404);
+  assert.equal((await fetch(`${base}/notes.local.md`)).status, 404);
   assert.equal((await fetch(`${base}/..%2F..%2Fetc%2Fpasswd`)).status, 404);
 });
 
