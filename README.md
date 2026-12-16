@@ -22,8 +22,8 @@ Then try airplane mode and reopen it before relying on it at a gig.
 The app shell, song font, chord fingerings and PDF.js reader (including worker,
 character maps and standard fonts) are cached together. Saved songs, setlists,
 drafts and settings remain on the device; local TXT, JSON and text-based PDF
-imports, reading, scrolling, chord diagrams, metronome, backup and restore work
-offline.
+imports, reading, scrolling, chord diagrams, the tuner, metronome, backup and
+restore work offline.
 
 GitHub Pages is static hosting: **Download from Ultimate Guitar**, **Find BPM
 online** and the **Find** buttons for song details require the optional local Node server and are not offered on the
@@ -279,6 +279,28 @@ used offline.
    tempos are sometimes double or half the felt tempo, so each result has ½
    and ×2 buttons. If nothing is found, tap along or type the BPM instead.
 
+## Tune the guitar
+
+**Tuner** in the top bar opens from any screen.
+
+- **Play a note.** Press a string to hear its note, and again to stop it. The
+  tone carries overtones, so the low strings can be heard on small speakers.
+- **Listen.** **Listen with the microphone** shows the note the app hears,
+  its frequency, and a needle that sits in the middle when the string is in
+  tune (within 5 cents). The words say whether to tighten or loosen. A sound
+  far from every string is measured against the nearest one, as in "Too low
+  for the D string".
+- **Tuning.** The strings are E A D G B E. With a song open that names six
+  strings on a `Tuning:` line, such as `Tuning: Eb Ab Db Gb Bb Eb`, the tuner
+  uses those instead. Named tunings such as "Drop D" are not recognised.
+
+The tuner hears notes from about 60 to 1200 Hz, tuned to A = 440 Hz. The
+microphone needs your permission and only works over HTTPS or on localhost,
+so not on a phone that reaches the computer by its network address; the
+string notes play everywhere. Sound from the microphone is analysed on the
+device, is never recorded or sent anywhere, and the microphone is released
+when you stop listening, close the tuner or switch away.
+
 ## Play a setlist
 
 Switch the library to **Setlists** and choose **New setlist** to line up songs
@@ -357,12 +379,12 @@ npm test
 npm run test:ui
 ```
 
-`npm test` covers the song layout, chord fingerings, backups, the server, the
-service worker and the Pages build. `npm run test:ui` opens the app in Google Chrome, which must be
+`npm test` covers the song layout, chord fingerings, the tuner's hearing,
+backups, the server, the service worker and the Pages build. `npm run test:ui` opens the app in Google Chrome, which must be
 installed, and plays through a handful of flows with
 [Playwright](https://playwright.dev): adding, editing and deleting songs, two
-tabs, setlists, the reader and chord diagrams. It starts its own server on
-port 8765 and uses its own empty library, not yours.
+tabs, setlists, the reader, chord diagrams and the tuner. It starts its own
+server on port 8765 and uses its own empty library, not yours.
 
 The same tests run in the engines behind Safari and Firefox. Download those
 once with `npx playwright install webkit firefox`, then run

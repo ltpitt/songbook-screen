@@ -22,6 +22,7 @@
       <a class="brand" href="#/" aria-label="Back to your library"><span class="brand-mark" aria-hidden="true">♫</span><div><strong>Songbook Screen</strong><span>YOUR MUSIC, IN VIEW</span></div></a>
       <div class="top-actions">
         <span class="private-note"><span aria-hidden="true">●</span> Stored on this device</span>
+        <button id="tuner-button" class="button secondary" type="button" aria-haspopup="dialog" aria-label="Tuner"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M5.2 1.8v5.4a2.8 2.8 0 0 0 5.6 0V1.8M8 10v4.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span class="label">Tuner</span></button>
         <button id="fullscreen-toggle" class="button secondary" type="button" hidden aria-label="Full screen"><span aria-hidden="true">⛶</span><span class="label">Full screen</span></button>
         <button id="edit-current" class="button secondary" type="button" hidden aria-label="Edit song"><span aria-hidden="true">✎</span><span class="label">Edit song</span></button>
         <button id="back-library" class="button secondary" type="button" hidden aria-label="Back to library"><span aria-hidden="true">‹</span><span class="label">Library</span></button>
@@ -247,12 +248,24 @@
       </div>
     </form>
   </dialog>
-  <dialog id="chord-dialog" class="choice-dialog chord-dialog" aria-labelledby="chord-dialog-title">
-    <div class="chord-dialog-body">
-      <div class="chord-dialog-head"><h2 id="chord-dialog-title">Chords in this song</h2><button id="chord-close" class="button secondary" type="button" aria-label="Close">✕</button></div>
+  <dialog id="chord-dialog" class="choice-dialog tool-dialog" aria-labelledby="chord-dialog-title">
+    <div class="tool-dialog-body">
+      <div class="tool-dialog-head"><h2 id="chord-dialog-title">Chords in this song</h2><button class="button secondary tool-close" type="button" aria-label="Close">✕</button></div>
       <p id="chord-status" class="muted small" role="status"></p>
       <ul id="chord-list" class="chord-list"></ul>
       <button id="chord-all" class="button text-button" type="button" hidden>All chords in this song</button>
+    </div>
+  </dialog>
+  <dialog id="tuner-dialog" class="choice-dialog tool-dialog tuner-dialog" aria-labelledby="tuner-title">
+    <div class="tool-dialog-body">
+      <div class="tool-dialog-head"><h2 id="tuner-title">Tuner</h2><button class="button secondary tool-close" type="button" aria-label="Close">✕</button></div>
+      <p id="tuner-tuning" class="muted small"></p>
+      <div id="tuner-strings" class="tuner-strings" role="group" aria-label="Play a string’s note"></div>
+      <div class="tuner-readout"><strong id="tuner-note">–</strong><span id="tuner-hertz"></span></div>
+      <div id="tuner-meter" class="tuner-meter" aria-hidden="true"><span id="tuner-needle" class="tuner-needle" hidden></span></div>
+      <p id="tuner-status" class="tuner-status" role="status"></p>
+      <button id="tuner-listen" class="button dark" type="button" aria-pressed="false">Listen with the microphone</button>
+      <p id="tuner-help" class="muted small"></p>
     </div>
   </dialog>
   <div id="message" class="message" role="status" aria-live="polite"></div>

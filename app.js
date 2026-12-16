@@ -1,4 +1,5 @@
 import { CHORDS_URL, chordDiagram, fingerings, fretText } from "./chords.js";
+import { detectPitch, nearestString, noteAt, noteFrequency, songTuning } from "./tuner.js";
 
 const FORMAT = "songbook-screen/v1";
 const BACKUP_FORMAT = "songbook-screen/backup/v1";
@@ -587,7 +588,7 @@ if (typeof document !== "undefined") {
   }
 
   function setView(mode) {
-    if ($("chord-dialog").open) $("chord-dialog").close();
+    document.querySelectorAll(".tool-dialog[open]").forEach(dialog => dialog.close());
     if (viewMode === "add" && mode !== "add") cancelAcquisition();
     const leavingSettings = viewMode === "settings" && mode !== "settings";
     if (leavingSettings) resetRestore();
@@ -1796,12 +1797,18 @@ if (typeof document !== "undefined") {
     pulseFrame = requestAnimationFrame(showPulse);
   }
 
-  function startMetronome({ startedForCountIn = false } = {}) {
+  // The app's one sound output, or null where the browser has none. Browsers only allow
+  // sound after a user gesture, which is where this is called from.
+  function openAudio() {
     const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-    if (!AudioContextClass) { notify("Sound is not available in this browser.", true); return false; }
+    if (!AudioContextClass) { notify("Sound is not available in this browser.", true); return null; }
     audio ||= new AudioContextClass();
-    // Browsers only allow sound after a user gesture, which is where this runs.
     audio.resume?.().catch(() => {});
+    return audio;
+  }
+
+  function startMetronome({ startedForCountIn = false } = {}) {
+    if (!openAudio()) return false;
     metro = { next: audio.currentTime + 0.06, click: 0, countIn: startedForCountIn ? 1 : null, startedForCountIn, pulses: [], shown: null, scrollTimer: 0, timer: 0 };
     metro.timer = setInterval(schedule, 25);
     schedule();
@@ -2221,7 +2228,7 @@ if (typeof document !== "undefined") {
     else if (event.key.toLowerCase() === "r") { event.preventDefault(); resetScroll(); }
   });
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) { pause(); stopMetronome(); } else syncLibrary();
+    if (document.hidden) { pause(); stopMetronome(); stopTuner(); } else syncLibrary();
     updateWakeLock();
   });
   window.addEventListener("resize", scheduleRender);
@@ -2320,7 +2327,6 @@ if (typeof document !== "undefined") {
   });
   $("chords-button").addEventListener("click", () => void showChords());
   $("chord-all").addEventListener("click", () => void showChords());
-  $("chord-close").addEventListener("click", () => $("chord-dialog").close());
   // Pressing a chord focuses the song, as pressing its words does. Focus returns there
   // when the diagram closes, so Space starts and pauses scrolling again.
   display.addEventListener("mousedown", event => {
@@ -2328,8 +2334,154 @@ if (typeof document !== "undefined") {
     event.preventDefault();
     view.focus({ preventScroll: true });
   });
-  // A press on the backdrop, outside the dialog's content, closes it.
-  $("chord-dialog").addEventListener("click", event => { if (event.target === $("chord-dialog")) $("chord-dialog").close(); });
+
+  // The tuner plays the note of each string, and listens to the guitar through the
+  // microphone to show which note it hears and how far from it the string is.
+  const tuner = { strings: [], tone: null, playing: -1, stream: null, analyser: null, frame: 0, heard: [], heardAt: 0, listening: false };
+  // Shows a note: one that is playing, or one that is heard, with `off` saying which
+  // string it is nearest to and how far from it.
+  function showTunerNote(hertz, off = null) {
+    const note = noteAt(hertz), named = tuner.strings.find(string => string.midi === note.midi);
+    const near = off && Math.abs(off.cents) <= 50, name = off && tuner.strings[off.string].name;
+    $("tuner-note").textContent = `${named?.name ?? note.name}${note.octave}`;
+    $("tuner-hertz").textContent = `${hertz.toFixed(off ? 1 : 2)} Hz`;
+    $("tuner-needle").hidden = !off;
+    $("tuner-needle").style.left = `${50 + Math.max(-50, Math.min(50, off?.cents ?? 0))}%`;
+    $("tuner-meter").classList.toggle("in-tune", Boolean(off) && Math.abs(off.cents) <= 5);
+    // The words change only when the answer does, so a screen reader is not flooded.
+    $("tuner-status").textContent = !off ? "Match your string to this note"
+      : Math.abs(off.cents) <= 5 ? "In tune"
+      : near ? (off.cents < 0 ? "Too low: tighten the string" : "Too high: loosen the string")
+      : off.cents < 0 ? `Too low for the ${name} string: tighten it` : `Too high for the ${name} string: loosen it`;
+    $("tuner-strings").querySelectorAll("button").forEach((button, index) => button.classList.toggle("heard", Boolean(near) && index === off.string));
+  }
+  function clearTunerNote(status = "") {
+    $("tuner-note").textContent = "–";
+    $("tuner-hertz").textContent = "";
+    $("tuner-needle").hidden = true;
+    $("tuner-meter").classList.remove("in-tune");
+    $("tuner-status").textContent = status;
+    $("tuner-strings").querySelectorAll("button").forEach(button => button.classList.remove("heard"));
+  }
+  function stopTone() {
+    if (tuner.tone) {
+      const { oscillator, gain } = tuner.tone;
+      gain.gain.setTargetAtTime(0, audio.currentTime, 0.02);
+      oscillator.stop(audio.currentTime + 0.15);
+      tuner.tone = null;
+    }
+    tuner.playing = -1;
+    $("tuner-strings").querySelectorAll("button").forEach(button => button.setAttribute("aria-pressed", "false"));
+  }
+  // A string's note sounds until it is pressed again. Small speakers cannot play the low
+  // strings' own pitch, so the tone carries overtones, which the ear hears as that pitch.
+  function playString(index) {
+    const again = tuner.playing === index;
+    stopListening();
+    stopTone();
+    clearTunerNote();
+    if (again || !openAudio()) return;
+    const oscillator = audio.createOscillator(), filter = audio.createBiquadFilter(), gain = audio.createGain();
+    const hertz = noteFrequency(tuner.strings[index].midi);
+    oscillator.type = "sawtooth";
+    oscillator.frequency.value = hertz;
+    filter.type = "lowpass";
+    filter.frequency.value = 1400;
+    gain.gain.setValueAtTime(0, audio.currentTime);
+    gain.gain.setTargetAtTime(0.22, audio.currentTime, 0.02);
+    oscillator.connect(filter).connect(gain).connect(audio.destination);
+    oscillator.start();
+    tuner.tone = { oscillator, gain };
+    tuner.playing = index;
+    $("tuner-strings").children[index].setAttribute("aria-pressed", "true");
+    showTunerNote(hertz);
+  }
+  function stopListening() {
+    cancelAnimationFrame(tuner.frame);
+    tuner.stream?.getTracks().forEach(track => track.stop());
+    tuner.analyser?.source.disconnect();
+    Object.assign(tuner, { stream: null, analyser: null, heard: [], listening: false });
+    $("tuner-listen").setAttribute("aria-pressed", "false");
+    $("tuner-listen").textContent = "Listen with the microphone";
+  }
+  function hear(time) {
+    if (!tuner.analyser) return;
+    tuner.frame = requestAnimationFrame(hear);
+    if (time - tuner.checkedAt < 70) return;
+    tuner.checkedAt = time;
+    const { node, samples } = tuner.analyser;
+    node.getFloatTimeDomainData(samples);
+    const hertz = detectPitch(samples, audio.sampleRate);
+    if (hertz) {
+      // The middle of the last few readings; a single stray one does not move the needle.
+      tuner.heard = [...tuner.heard.slice(-4), hertz];
+      const steady = [...tuner.heard].sort((a, b) => a - b)[tuner.heard.length >> 1];
+      showTunerNote(steady, nearestString(steady, tuner.strings));
+      tuner.heardAt = time;
+    } else if (time - tuner.heardAt > 1500 && tuner.heard.length) {
+      tuner.heard = [];
+      clearTunerNote("Play one string");
+    }
+  }
+  async function listen() {
+    if (tuner.listening) { stopListening(); clearTunerNote(); return; }
+    stopTone();
+    $("tuner-help").textContent = "";
+    if (!navigator.mediaDevices?.getUserMedia || !openAudio()) {
+      $("tuner-help").textContent = "The microphone is not available here. It needs HTTPS or localhost. The string buttons still play each note.";
+      return;
+    }
+    tuner.listening = true;
+    $("tuner-listen").setAttribute("aria-pressed", "true");
+    $("tuner-listen").textContent = "Stop listening";
+    clearTunerNote("Play one string");
+    try {
+      // The processing meant for speech would bend or swallow a held note.
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+      // The tuner may have been closed, or switched to a tone, while permission was asked.
+      if (!tuner.listening || !$("tuner-dialog").open) { stream.getTracks().forEach(track => track.stop()); return; }
+      const source = audio.createMediaStreamSource(stream), node = audio.createAnalyser();
+      node.fftSize = 4096;
+      source.connect(node);
+      Object.assign(tuner, { stream, analyser: { node, source, samples: new Float32Array(node.fftSize) }, checkedAt: 0, heardAt: 0 });
+      tuner.frame = requestAnimationFrame(hear);
+    } catch {
+      stopListening();
+      clearTunerNote();
+      $("tuner-help").textContent = "The microphone could not be used. Allow it for this site in the browser, then try again. The string buttons still play each note.";
+    }
+  }
+  function stopTuner() {
+    stopTone();
+    stopListening();
+  }
+  $("tuner-button").addEventListener("click", () => {
+    if (playing || countingIn) pauseScroll();
+    // The song on screen may name its own tuning.
+    const tuning = songTuning(["reader", "edit", "add"].includes(viewMode) ? content.value : "");
+    tuner.strings = tuning.strings;
+    const names = tuning.strings.map(string => string.name).join(" ");
+    $("tuner-tuning").textContent = tuning.fromSong ? `This song’s tuning: ${names}` : `Standard tuning: ${names}`;
+    $("tuner-strings").replaceChildren(...tuning.strings.map((string, index) => {
+      const button = document.createElement("button");
+      button.type = "button"; button.className = "button secondary"; button.textContent = string.name;
+      button.setAttribute("aria-pressed", "false");
+      button.setAttribute("aria-label", `Play ${string.name}, string ${6 - index}`);
+      button.addEventListener("click", () => playString(index));
+      return button;
+    }));
+    clearTunerNote();
+    $("tuner-help").textContent = "";
+    $("tuner-dialog").showModal();
+  });
+  $("tuner-listen").addEventListener("click", () => void listen());
+  $("tuner-dialog").addEventListener("close", stopTuner);
+
+  for (const dialog of document.querySelectorAll(".tool-dialog")) {
+    dialog.querySelector(".tool-close").addEventListener("click", () => dialog.close());
+    // A press on the backdrop, outside the dialog's content, closes it.
+    dialog.addEventListener("click", event => { if (event.target === dialog) dialog.close(); });
+  }
 
   // Light or dark: the device's setting unless Settings overrides it. index.html
   // applies the same rule before the first paint.
