@@ -19,10 +19,11 @@ Public application: **<https://ltpitt.github.io/songbook-screen/>**
 While online, open the app and wait for **Ready for offline use**. On iOS,
 open it from the home-screen icon while still online and wait there too.
 Then try airplane mode and reopen it before relying on it at a gig.
-The app shell, song font, and PDF.js reader (including worker, character maps
-and standard fonts) are cached together. Saved songs, setlists, drafts and
-settings remain on the device; local TXT, JSON and text-based PDF imports,
-reading, scrolling, metronome, backup and restore work offline.
+The app shell, song font, chord fingerings and PDF.js reader (including worker,
+character maps and standard fonts) are cached together. Saved songs, setlists,
+drafts and settings remain on the device; local TXT, JSON and text-based PDF
+imports, reading, scrolling, chord diagrams, metronome, backup and restore work
+offline.
 
 GitHub Pages is static hosting: **Download from Ultimate Guitar**, **Find BPM
 online** and the **Find** buttons for song details require the optional local Node server and are not offered on the
@@ -229,6 +230,22 @@ used offline.
    the song lands in, so G moved down two semitones shows Bb, not A#. When a
    capo on frets 1 to 7 would bring the new chords back to the original pitch,
    the control says which fret.
+
+   **Chord diagrams.** Tap or click a chord in the song to see how it is played
+   on guitar, or choose **Chords** above the song to see every chord it uses.
+   The diagrams are for the chords as shown, so they follow Transpose. Most
+   chords have several fingerings: step through them with ‹ and ›. The one
+   you leave showing is remembered for that chord on this device; it is not
+   part of backups. Opening a diagram pauses scrolling.
+
+   The fingerings come from the bundled
+   [chords-db](https://github.com/tombatossals/chords-db) library. The app
+   leaves out the few fingerings there that hold a note from outside the
+   chord, and works out power chords such as `E5` itself. A chord over a bass
+   note that the library lacks, such as `Bb/D`, is shown without the bass
+   note, and the diagram says so. A chord the library does not know, such as
+   `C7sus2`, has no diagram. **Left-handed** under **Chord diagrams** in
+   Settings mirrors every diagram, putting the lowest string on the right.
 4. Start or pause automatic scrolling. Set **Scroll the song in** to roughly
    the song's length (−/+ step by 15 seconds, hold to repeat); the page then
    scrolls top to bottom in exactly that time, on any device at any text
@@ -336,12 +353,12 @@ npm test
 npm run test:ui
 ```
 
-`npm test` covers the song layout, backups, the server, the service worker and
-the Pages build. `npm run test:ui` opens the app in Google Chrome, which must be
+`npm test` covers the song layout, chord fingerings, backups, the server, the
+service worker and the Pages build. `npm run test:ui` opens the app in Google Chrome, which must be
 installed, and plays through a handful of flows with
 [Playwright](https://playwright.dev): adding, editing and deleting songs, two
-tabs, setlists and the reader. It starts its own server on port 8765 and uses
-its own empty library, not yours.
+tabs, setlists, the reader and chord diagrams. It starts its own server on
+port 8765 and uses its own empty library, not yours.
 
 The same tests run in the engines behind Safari and Firefox. Download those
 once with `npx playwright install webkit firefox`, then run
@@ -366,5 +383,6 @@ on real Android and iOS devices.
 ## License
 
 Songbook Screen is released under the [MIT License](LICENSE). The bundled
-PDF.js reader is Apache-2.0 licensed and the JetBrains Mono font is under the
-SIL Open Font License (`fonts/OFL.txt`).
+PDF.js reader is Apache-2.0 licensed, the chords-db fingerings are MIT
+licensed and the JetBrains Mono font is under the SIL Open Font License
+(`fonts/OFL.txt`).

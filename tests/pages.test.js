@@ -6,6 +6,7 @@ import { after, before, test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { runInNewContext } from "node:vm";
 import { buildPages } from "../build-pages.mjs";
+import { CHORDS_URL } from "../chords.js";
 import { createSongbookServer } from "../server.mjs";
 
 let directory, output, server, origin, source;
@@ -57,6 +58,8 @@ test("Pages bundle serves every precached asset under the project subdirectory",
   events.install({ waitUntil: promise => { pending = promise; } });
   await pending;
   assert.ok(urls.some(url => url.endsWith("/legacy/build/pdf.worker.min.mjs")));
+  // Chord diagrams work offline only if the app's fingerings file is one of the cached ones.
+  assert.ok(urls.includes(scope + CHORDS_URL));
   const deployedCmaps = (await readdir(new URL("node_modules/pdfjs-dist/cmaps/", output))).filter(name => name.endsWith(".bcmap"));
   for (const name of deployedCmaps) assert.ok(urls.includes(scope + "node_modules/pdfjs-dist/cmaps/" + name), name);
   const deployedFonts = (await readdir(new URL("node_modules/pdfjs-dist/standard_fonts/", output))).filter(name => /\.(pfb|ttf)$/.test(name));

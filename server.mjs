@@ -9,13 +9,15 @@ import { fileURLToPath } from "node:url";
 const TAB_TYPES = ["Chords", "Tab", "Bass"];
 // The only files (or folders) a browser needs. The Pages build publishes the same set.
 export const PUBLIC_FILES = [
-  "index.html", "styles.css", "app.js", "pdf-import.js", "manifest.webmanifest", "service-worker.js",
+  "index.html", "styles.css", "app.js", "chords.js", "pdf-import.js", "manifest.webmanifest", "service-worker.js",
   "icons", "fonts",
   "node_modules/pdfjs-dist/legacy/build/pdf.min.mjs",
   "node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs",
   "node_modules/pdfjs-dist/standard_fonts",
   "node_modules/pdfjs-dist/cmaps",
   "node_modules/pdfjs-dist/LICENSE",
+  "node_modules/@tombatossals/chords-db/lib/guitar.json",
+  "node_modules/@tombatossals/chords-db/LICENSE",
 ];
 const MIME = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8",

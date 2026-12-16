@@ -1,3 +1,5 @@
+import { CHORDS_URL, chordDiagram, fingerings, fretText } from "./chords.js";
+
 const FORMAT = "songbook-screen/v1";
 const BACKUP_FORMAT = "songbook-screen/backup/v1";
 const STORAGE_KEY = "songbook-screen/v1";
@@ -94,6 +96,13 @@ function chordLine(line) {
   if (!chords.some(([token]) => isChordName(token))) return null;
   if (!chords.every(([token]) => isChordName(token) || CHORD_FILLER.test(token))) return null;
   return { lead: expanded.slice(0, chords[0].index), chords };
+}
+
+// The chord names in a line of chords, each with its place in the line as written.
+export function chordsInLine(line) {
+  const count = chordLine(line)?.chords.length;
+  if (!count) return [];
+  return [...line.matchAll(/\S+/g)].slice(-count).filter(([token]) => isChordName(token)).map(match => ({ name: match[0], index: match.index }));
 }
 
 // Transposes a line of chords and leaves every other line alone. Each chord keeps its
@@ -477,6 +486,8 @@ if (typeof document !== "undefined") {
   let savedText = "", capacity = 0;
   let songs = [], currentId = null, playing = false, frame = 0, lastTime = null, scrollValue = 0, messageTimer = 0;
   let renderFrame = 0, fileRequest = 0, viewMode = "home", backedUp = 0, duration = 180, transpose = 0;
+  // The chords of the song as shown, in the order they first appear.
+  let songChords = [];
   let editSongId = null, downloadedDraft = null;
   let metadataBatch = null, lookupAvailable = false, webOnly = false, webNoticeDismissed = false;
   // A setlist only references songs; currentSet is set while editing or playing one.
@@ -548,6 +559,7 @@ if (typeof document !== "undefined") {
   }
 
   function setView(mode) {
+    if ($("chord-dialog").open) $("chord-dialog").close();
     if (viewMode === "add" && mode !== "add") cancelAcquisition();
     const leavingSettings = viewMode === "settings" && mode !== "settings";
     if (leavingSettings) resetRestore();
@@ -1079,7 +1091,17 @@ if (typeof document !== "undefined") {
     for (const column of splitColumns(lines, layout.columns)) {
       const pre = document.createElement("pre");
       pre.style.fontSize = `${layout.fontSize}px`;
-      pre.textContent = column.join("\n");
+      // Each chord is a button that opens its diagram; the text reads as before.
+      column.forEach((line, row) => {
+        let end = 0;
+        for (const { name, index } of chordsInLine(line)) {
+          const button = document.createElement("button");
+          button.type = "button"; button.className = "chord"; button.tabIndex = -1; button.textContent = name;
+          pre.append(line.slice(end, index), button);
+          end = index + name.length;
+        }
+        pre.append(line.slice(end) + (row < column.length - 1 ? "\n" : ""));
+      });
       display.append(pre);
     }
   }
@@ -1103,6 +1125,8 @@ if (typeof document !== "undefined") {
     $("reader-empty").hidden = hasText;
     display.replaceChildren();
     if (!hasText) {
+      songChords = [];
+      $("chords-button").disabled = true;
       if (wasPlaying || countingIn) pauseScroll();
       $("layout-status").textContent = "Add a song to begin.";
       $("reading-mode").textContent = "READY TO READ";
@@ -1112,6 +1136,8 @@ if (typeof document !== "undefined") {
       return;
     }
     const lines = transposeSong(content.value.split(/\r\n|\r|\n/), transpose);
+    songChords = [...new Set(lines.flatMap(line => chordsInLine(line).map(chord => chord.name)))];
+    $("chords-button").disabled = !songChords.length;
     const style = getComputedStyle(display);
     const gap = parseFloat(style.columnGap) || 0;
     const availableHeight = view.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
@@ -2144,9 +2170,9 @@ if (typeof document !== "undefined") {
   $("scroll-reset").addEventListener("click", resetScroll);
   document.addEventListener("keydown", event => {
     if (event.defaultPrevented || event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
+    // An open dialog handles its own keys, Escape included; the view behind it stays put.
+    if (document.querySelector("dialog[open]")) return;
     if (event.key === "Escape") {
-      // An open dialog closes itself on Escape; the view behind it stays put.
-      if (document.querySelector("dialog[open]")) return;
       if (!$("metro-panel").hidden) { event.preventDefault(); closeMetronome(); $("metro-button").focus(); return; }
       // One Escape leaves full screen (even where the browser doesn't do it
       // natively); the next one leaves the reader.
@@ -2171,6 +2197,110 @@ if (typeof document !== "undefined") {
     updateWakeLock();
   });
   window.addEventListener("resize", scheduleRender);
+  // Chord diagrams. The fingerings are fetched the first time one is asked for. The
+  // fingering chosen for a chord is remembered on this device, by the chord's name.
+  const SHAPES_KEY = "songbook-screen/chord-shapes", LEFT_HANDED_KEY = "songbook-screen/left-handed";
+  let chordDb = null, leftHanded = false;
+  try { leftHanded = localStorage.getItem(LEFT_HANDED_KEY) === "1"; } catch {}
+  $("left-handed").checked = leftHanded;
+  $("left-handed").addEventListener("change", () => {
+    leftHanded = $("left-handed").checked;
+    try {
+      if (leftHanded) localStorage.setItem(LEFT_HANDED_KEY, "1"); else localStorage.removeItem(LEFT_HANDED_KEY);
+    } catch {}
+  });
+  function savedShapes() {
+    try {
+      const shapes = JSON.parse(localStorage.getItem(SHAPES_KEY));
+      return shapes && typeof shapes === "object" && !Array.isArray(shapes) ? shapes : {};
+    } catch { return {}; }
+  }
+  function loadChords() {
+    chordDb ??= fetch(CHORDS_URL).then(response => {
+      if (!response.ok) throw new Error(`Chord diagrams: ${response.status}`);
+      return response.json();
+    }).catch(error => { chordDb = null; throw error; });
+    return chordDb;
+  }
+  function chordCard(db, name, heading) {
+    const card = document.createElement("li"), found = fingerings(db, name);
+    const add = (parent, tag, className = "", text = "") => {
+      const element = document.createElement(tag);
+      element.className = className; element.textContent = text;
+      parent.append(element);
+      return element;
+    };
+    card.className = "chord-card";
+    if (heading) add(card, "h3", "", name);
+    if (!found?.positions.length) {
+      add(card, "p", "muted small", "The chord library has no fingering for this chord.");
+      return card;
+    }
+    const { positions } = found;
+    const figure = add(card, "div", "chord-diagram"), frets = add(card, "p", "chord-frets");
+    figure.setAttribute("role", "img");
+    let shape = Number(savedShapes()[name]);
+    if (!Number.isInteger(shape) || shape < 0 || shape >= positions.length) shape = 0;
+    const stepper = add(card, "div", "duration-stepper chord-shapes");
+    stepper.setAttribute("role", "group");
+    stepper.setAttribute("aria-label", `Fingerings for ${name}`);
+    const previous = add(stepper, "button", "button secondary", "‹"), count = add(stepper, "output"), next = add(stepper, "button", "button secondary", "›");
+    const show = () => {
+      figure.innerHTML = chordDiagram(positions[shape], leftHanded);
+      figure.setAttribute("aria-label", `${name}, fingering ${shape + 1} of ${positions.length}`);
+      frets.textContent = fretText(positions[shape]);
+      count.textContent = `${shape + 1} / ${positions.length}`;
+    };
+    [[previous, -1, "Previous fingering"], [next, 1, "Next fingering"]].forEach(([button, step, label]) => {
+      button.type = "button";
+      button.setAttribute("aria-label", `${label} for ${name}`);
+      button.disabled = positions.length < 2;
+      button.addEventListener("click", () => {
+        shape = (shape + step + positions.length) % positions.length;
+        // Read again before saving, so a choice made in another tab is kept.
+        const shapes = savedShapes();
+        if (shape) shapes[name] = shape; else delete shapes[name];
+        try { localStorage.setItem(SHAPES_KEY, JSON.stringify(shapes)); } catch {}
+        show();
+      });
+    });
+    show();
+    if (found.withoutBass) add(card, "p", "muted small", `Shown without the ${found.withoutBass} in the bass.`);
+    return card;
+  }
+  // Shows how to play one chord, or every chord in the song.
+  async function showChords(only = null) {
+    const dialog = $("chord-dialog"), list = $("chord-list"), status = $("chord-status");
+    if (playing || countingIn) pauseScroll();
+    $("chord-dialog-title").textContent = only ?? "Chords in this song";
+    $("chord-all").hidden = !only || songChords.length < 2;
+    list.replaceChildren();
+    dialog.classList.toggle("single", Boolean(only));
+    status.textContent = "Loading chord diagrams…";
+    if (!dialog.open) dialog.showModal();
+    try {
+      const db = await loadChords();
+      list.replaceChildren(...(only ? [only] : songChords).map(name => chordCard(db, name, !only)));
+      status.textContent = "";
+    } catch {
+      status.textContent = "Chord diagrams could not be loaded. Check your connection and try again.";
+    }
+  }
+  display.addEventListener("click", event => {
+    const chord = event.target.closest(".chord");
+    if (chord) void showChords(chord.textContent);
+  });
+  $("chords-button").addEventListener("click", () => void showChords());
+  $("chord-all").addEventListener("click", () => void showChords());
+  $("chord-close").addEventListener("click", () => $("chord-dialog").close());
+  // Closing hands focus back to the chord that was pressed. The song takes it instead,
+  // so Space starts and pauses scrolling again.
+  $("chord-dialog").addEventListener("close", () => {
+    if (document.activeElement?.closest(".chord")) view.focus({ preventScroll: true });
+  });
+  // A press on the backdrop, outside the dialog's content, closes it.
+  $("chord-dialog").addEventListener("click", event => { if (event.target === $("chord-dialog")) $("chord-dialog").close(); });
+
   // Light or dark: the device's setting unless Settings overrides it. index.html
   // applies the same rule before the first paint.
   const THEME_KEY = "songbook-screen/theme";
@@ -2224,6 +2354,7 @@ if (typeof document !== "undefined") {
   }
   window.addEventListener("storage", event => {
     if (event.key === THEME_KEY) { theme = event.newValue; applyTheme(); }
+    if (event.key === LEFT_HANDED_KEY) $("left-handed").checked = leftHanded = event.newValue === "1";
     if (event.key === STORAGE_KEY) syncLibrary();
   });
   window.addEventListener("focus", syncLibrary);

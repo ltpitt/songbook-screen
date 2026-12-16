@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chooseLayout, splitColumns, scrollPosition, parseSongFile, wrapSong, wrapChordPair, wrapLine, expandTabs, isTabLine, buildBackup, parseBackup, loadBackupUrl, mergeBackup, clickInterval, clickAccent, tapTempo, byName, parseSongLength, setlistLengthSummary, songMeta, resolveEditRoute, decodeRouteId, backupConflicts, transposeChord, transposeLine, transposeSong, songKey, capoFret } from "./app.js";
+import { chooseLayout, splitColumns, scrollPosition, parseSongFile, wrapSong, wrapChordPair, wrapLine, expandTabs, isTabLine, buildBackup, parseBackup, loadBackupUrl, mergeBackup, clickInterval, clickAccent, tapTempo, byName, parseSongLength, setlistLengthSummary, songMeta, resolveEditRoute, decodeRouteId, backupConflicts, transposeChord, transposeLine, transposeSong, songKey, capoFret, chordsInLine } from "./app.js";
 
 test("fitting chooses the largest readable size and keeps columns in reading order", () => {
   const lines = ["A", "", "  B", "C", "D", "E"];
@@ -368,4 +368,10 @@ test("a song's transposition travels in backups, and zero is not stored", () => 
   const songs = [{ id: "a", title: "A", content: "x", transpose: -3 }, { id: "b", title: "B", content: "y", transpose: 0 }, { id: "c", title: "C", content: "z", transpose: 12 }];
   const parsed = parseBackup(JSON.stringify(buildBackup(songs, { minFont: 16 })));
   assert.deepEqual(parsed.songs.map(song => song.transpose), [-3, undefined, undefined]);
+});
+
+test("the chords of a line are found where they are written, past labels, marks and tabs", () => {
+  assert.deepEqual(chordsInLine("Intro: C  | G/B  N.C. Am"), [{ name: "C", index: 7 }, { name: "G/B", index: 12 }, { name: "Am", index: 22 }]);
+  assert.deepEqual(chordsInLine("\tC\tG"), [{ name: "C", index: 1 }, { name: "G", index: 3 }]);
+  assert.deepEqual(chordsInLine("A song about C and G"), []);
 });

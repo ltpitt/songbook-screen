@@ -96,6 +96,11 @@
           <fieldset class="type-toggle theme-toggle"><legend class="visually-hidden">Theme</legend><label><input type="radio" name="theme" value="auto" checked><span>Device</span></label><label><input type="radio" name="theme" value="light"><span>Light</span></label><label><input type="radio" name="theme" value="dark"><span>Dark</span></label></fieldset>
           <p class="muted small">Device follows the light or dark setting of your phone or computer.</p>
         </div>
+        <div class="backup-section">
+          <h2>Chord diagrams</h2>
+          <label class="metro-check"><input id="left-handed" type="checkbox"><span>Left-handed</span></label>
+          <p class="muted small">Mirrors the diagrams, so the lowest string is on the right.</p>
+        </div>
       </section>
 
       <section id="workspace" class="workspace" aria-labelledby="workspace-heading">
@@ -189,6 +194,7 @@
             <label for="min-font">Minimum text size <output id="font-output" for="min-font">16 px</output></label>
             <input id="min-font" type="range" min="12" max="28" step="1" value="16">
           </div>
+          <button id="chords-button" class="button secondary chords-button" type="button" disabled aria-haspopup="dialog" aria-label="Chords in this song"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M2.5 3h11M3 3v10.5M6.3 3v10.5M9.7 3v10.5M13 3v10.5M3 8.2h10M3 13.5h10" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="6.3" cy="5.6" r="1.6" fill="currentColor"/><circle cx="9.7" cy="10.8" r="1.6" fill="currentColor"/></svg><span>Chords</span></button>
         </div>
         <div class="reading-frame">
           <div class="reading-topline"><span id="reading-title">UNTITLED SONG</span><span id="reading-mode">READY TO READ</span></div>
@@ -240,6 +246,14 @@
         <button class="button secondary" value="both">Keep both</button>
       </div>
     </form>
+  </dialog>
+  <dialog id="chord-dialog" class="choice-dialog chord-dialog" aria-labelledby="chord-dialog-title">
+    <div class="chord-dialog-body">
+      <div class="chord-dialog-head"><h2 id="chord-dialog-title">Chords in this song</h2><button id="chord-close" class="button secondary" type="button" aria-label="Close">✕</button></div>
+      <p id="chord-status" class="muted small" role="status"></p>
+      <ul id="chord-list" class="chord-list"></ul>
+      <button id="chord-all" class="button text-button" type="button" hidden>All chords in this song</button>
+    </div>
   </dialog>
   <div id="message" class="message" role="status" aria-live="polite"></div>
   <script type="module" src="app.js"></script>

@@ -194,3 +194,29 @@ body.in-setlist.view-reader:not(.is-fullscreen) main{padding-bottom:calc(204px +
 .theme-toggle{display:inline-flex;margin-top:12px}
 .theme-toggle span{padding:0 16px}
 #storage-status.warning{color:var(--warm-37);font-weight:600}
+.song-display .chord{all:unset;color:var(--green);cursor:pointer}
+.song-display .chord:hover{text-decoration:underline}
+.song-display .chord:focus-visible{outline:2px solid var(--tone-73);outline-offset:1px}
+.chords-button{flex-shrink:0}
+.backup-section .metro-check{margin-top:12px}
+.chord-dialog{padding:0;width:min(620px,calc(100vw - 24px));max-height:calc(100dvh - 24px)}
+.chord-dialog-body{padding:20px}
+.chord-dialog-head{position:sticky;top:0;z-index:1;margin:-20px -20px 0;padding:20px 20px 12px;background:var(--paper);display:flex;align-items:center;justify-content:space-between;gap:12px}
+.chord-dialog-head h2{margin:0;min-width:0;overflow-wrap:anywhere}
+.chord-dialog #chord-status{margin:0}
+#chord-status:empty{display:none}
+.chord-list{list-style:none;margin:4px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:12px}
+.chord-card{display:flex;flex-direction:column;align-items:center;gap:8px;min-width:0;padding:12px 8px;border:1px solid var(--tone-88);border-radius:10px;text-align:center}
+.chord-card h3{margin:0;font:600 15px var(--mono);overflow-wrap:anywhere}
+.chord-card p{margin:0;font-size:12px;line-height:1.4}
+.chord-diagram{width:100%;max-width:150px;color:var(--ink)}
+.chord-diagram svg{display:block;width:100%;height:auto}
+.chord-diagram .finger{fill:var(--paper)}
+.chord-card .chord-frets{font-family:var(--mono);color:var(--muted)}
+.chord-shapes output{min-width:46px;font:600 12px var(--mono);color:var(--ink);text-align:center}
+.chord-dialog.single{width:min(340px,calc(100vw - 24px))}
+.single .chord-list{grid-template-columns:1fr}
+.single .chord-card{border:0;padding:0}
+.single .chord-diagram{max-width:230px}
+#chord-all{margin-top:14px}
+@media(max-width:840px){.reader-heading .reader-settings{flex:1 1 150px;width:auto}}

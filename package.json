@@ -15,6 +15,7 @@
     "test:pdf": "node --test tests/pdf-import.test.js"
   },
   "dependencies": {
+    "@tombatossals/chords-db": "0.5.1",
     "pdfjs-dist": "6.5.438"
   },
   "devDependencies": {
