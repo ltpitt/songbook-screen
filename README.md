@@ -321,3 +321,9 @@ localhost or HTTPS. Check the console, wait for offline readiness, disable the
 network and reload; try imports, saved songs and scrolling at phone widths.
 Browser emulation does not replace testing installation and standalone launch
 on real Android and iOS devices.
+
+## License
+
+Songbook Screen is released under the [MIT License](LICENSE). The bundled
+PDF.js reader is Apache-2.0 licensed and the JetBrains Mono font is under the
+SIL Open Font License (`fonts/OFL.txt`).
