@@ -9,13 +9,29 @@ const CHORD = /^[A-G](?:#|b|♯|♭)?(?:(?:maj|min|dim|aug|sus|add|m)|\d|[#b+()-
 
 // The words of a line. A bar line is a word of its own even where it touches a chord,
 // as in "|Em7" and "A|Em7"; repeat dots stay with their bar line, as in "|:" and ":|".
-const WORD = /:?\|+:?|(?:[^\s|:]|:(?!\|))+/g;
+// So is a bracket around chords, as in "(Am)", but not one inside a name, as in "A7(#9)".
+const WORD = /:?\|+:?|\((?=[A-G])|(?:[^\s|:()]|:(?!\|)|\([^\s|()]*\))+|[()]/g;
+const BAR = /^:?\|+:?$/;
 // A dash against a bar line is guitar tab, as in "E|-----|", whatever the string is called.
 const TAB_DASH = /\|[-–~]|[-–~]\|/;
 
+// How many of a line's words, from `first` on, are its chords and marks: all of them, or
+// those up to the last bar line when words follow it, as in "|G  A  |D  | fade out".
+// Before such words there must be two chords or two bar lines, which a tab string
+// written as "E|3 3 3" does not have. 0 when the words are not a line of chords.
+function chordRun(words, first, isChord) {
+  let end = words.findIndex((word, index) => index >= first && !isChord(word) && !CHORD_FILLER.test(word));
+  if (end < 0) end = words.length;
+  else {
+    while (end > first && !BAR.test(words[end - 1])) end--;
+    const run = words.slice(first, end);
+    if (run.filter(isChord).length < 2 && run.filter(word => BAR.test(word)).length < 2) return 0;
+  }
+  return words.slice(first, end).some(isChord) ? end - first : 0;
+}
+
 export function isChordLine(line) {
-  const tokens = line.match(WORD) ?? [];
-  return !TAB_DASH.test(line) && tokens.some(token => CHORD.test(token)) && tokens.every(token => CHORD.test(token) || CHORD_FILLER.test(token));
+  return !TAB_DASH.test(line) && chordRun(line.match(WORD) ?? [], 0, word => CHORD.test(word)) > 0;
 }
 
 export function isTabLine(line) {
@@ -80,8 +96,9 @@ const FLAT_NAMES = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", 
 // Major keys written with flats (C, F, Bb, Eb, Ab, Db). C has no black notes of its own,
 // and the chords songs borrow in it are mostly flat ones, such as Bb.
 const FLAT_KEYS = [0, 5, 10, 3, 8, 1];
-// Marks that may stand among the chords of a chord line: bar lines, repeats, "N.C.".
-const CHORD_FILLER = /^(?::?\|+:?|%|\.?\/\.?|[-–~]+|\*+|N\.?C\.?|\(?x\d+\)?|\(?\d+x\)?)$/i;
+// Marks that may stand among the chords of a chord line: bar lines, brackets, repeats,
+// "N.C.". A repeat count has one or two digits; "x02220" is a fingering.
+const CHORD_FILLER = /^(?::?\|+:?|[()]|%|\.?\/\.?|[-–~]+|\*+|N\.?C\.?|\(?x\d{1,2}\)?|\(?\d{1,2}x\)?)$/i;
 const isChordName = token => /^[A-G]/.test(token) && CHORD.test(token);
 const isTranspose = value => Number.isInteger(value) && Math.abs(value) <= 11;
 const pitch = (letter, accidental) => NOTES[letter] + (accidental === "" ? 0 : "#♯".includes(accidental) ? 1 : -1);
@@ -92,24 +109,26 @@ export function transposeChord(chord, steps, flats = false) {
     lead + (flats ? FLAT_NAMES : SHARP_NAMES)[(((pitch(letter, accidental) + steps) % 12) + 12) % 12]);
 }
 
-// Splits a line made only of chords (and the marks above) into what comes before the
-// first chord and the chords themselves; null for any other line. A short label such
-// as "Intro:" or "Verse 2:" may come first; after "Tuning:" the letters are strings.
+// Splits a line of chords into what comes before the first chord, the chords and marks
+// themselves, and any words after the last bar line; null for any other line. A short
+// label such as "Intro:" or "Verse 2:" may come first; after "Tuning:" the letters are
+// strings.
 function chordLine(line) {
-  const expanded = expandTabs(line), tokens = [...expanded.matchAll(WORD)];
-  const label = tokens.slice(0, 3).findIndex(([token]) => token.endsWith(":") && !CHORD_FILLER.test(token)) + 1;
-  if (TAB_DASH.test(expanded) || /^tuning:$/i.test(tokens[label - 1]?.[0])) return null;
-  const chords = tokens.slice(label);
-  if (!chords.some(([token]) => isChordName(token))) return null;
-  if (!chords.every(([token]) => isChordName(token) || CHORD_FILLER.test(token))) return null;
-  return { lead: expanded.slice(0, chords[0].index), chords };
+  const expanded = expandTabs(line), tokens = [...expanded.matchAll(WORD)], words = tokens.map(([word]) => word);
+  const first = words.slice(0, 3).findIndex(word => word.endsWith(":") && !CHORD_FILLER.test(word)) + 1;
+  if (TAB_DASH.test(expanded) || /^tuning:$/i.test(words[first - 1])) return null;
+  const count = chordRun(words, first, isChordName);
+  if (!count) return null;
+  const chords = tokens.slice(first, first + count), after = tokens[first + count];
+  return { lead: expanded.slice(0, chords[0].index), chords, first, tail: after ? expanded.slice(after.index) : "", tailIndex: after?.index };
 }
 
 // The chord names in a line of chords, each with its place in the line as written.
 export function chordsInLine(line) {
-  const count = chordLine(line)?.chords.length;
-  if (!count) return [];
-  return [...line.matchAll(WORD)].slice(-count).filter(([token]) => isChordName(token)).map(match => ({ name: match[0], index: match.index }));
+  const parsed = chordLine(line);
+  if (!parsed) return [];
+  return [...line.matchAll(WORD)].slice(parsed.first, parsed.first + parsed.chords.length)
+    .filter(([word]) => isChordName(word)).map(match => ({ name: match[0], index: match.index }));
 }
 
 // Transposes a line of chords and leaves every other line alone. Each chord keeps its
@@ -120,12 +139,12 @@ export function transposeLine(line, steps, flats = false) {
   if (!parsed) return line;
   let out = parsed.lead;
   parsed.chords.forEach((token, position) => {
-    const text = CHORD_FILLER.test(token[0]) ? token[0] : transposeChord(token[0], steps, flats);
+    const text = isChordName(token[0]) ? transposeChord(token[0], steps, flats) : token[0];
     const previous = parsed.chords[position - 1];
     const gap = previous && token.index > previous.index + previous[0].length ? 1 : 0;
     out = out.padEnd(Math.max(token.index, out.length + gap)) + text;
   });
-  return out;
+  return parsed.tail ? out.padEnd(Math.max(parsed.tailIndex, out.length + 1)) + parsed.tail : out;
 }
 
 // The major key (0 = C … 11 = B) whose I, IV, V, ii, iii and vi chords cover most of the
@@ -2302,10 +2321,12 @@ if (typeof document !== "undefined") {
   $("chords-button").addEventListener("click", () => void showChords());
   $("chord-all").addEventListener("click", () => void showChords());
   $("chord-close").addEventListener("click", () => $("chord-dialog").close());
-  // Closing hands focus back to the chord that was pressed. The song takes it instead,
-  // so Space starts and pauses scrolling again.
-  $("chord-dialog").addEventListener("close", () => {
-    if (document.activeElement?.closest(".chord")) view.focus({ preventScroll: true });
+  // Pressing a chord focuses the song, as pressing its words does. Focus returns there
+  // when the diagram closes, so Space starts and pauses scrolling again.
+  display.addEventListener("mousedown", event => {
+    if (!event.target.closest(".chord")) return;
+    event.preventDefault();
+    view.focus({ preventScroll: true });
   });
   // A press on the backdrop, outside the dialog's content, closes it.
   $("chord-dialog").addEventListener("click", event => { if (event.target === $("chord-dialog")) $("chord-dialog").close(); });

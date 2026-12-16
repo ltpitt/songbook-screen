@@ -23,6 +23,8 @@ test("columns keep a chord line with the lyrics following it", () => {
   assert.deepEqual(columns.map(column => column.length), [6, 8]);
   assert.equal(columns[1][0], "C");
   assert.deepEqual(columns.flat(), lines);
+  // So does a chord line that ends in words after its last bar line.
+  assert.deepEqual(splitColumns(["one", "|C  |D  | let ring", "two", "three"], 2), [["one"], ["|C  |D  | let ring", "two", "three"]]);
 });
 
 test("edit routes target an existing song and retain its exact setlist occurrence", () => {
@@ -364,8 +366,17 @@ test("transposed chords stay over their words and only chord lines change", () =
   // Bar lines may touch the chords, and what touched still touches.
   assert.equal(transposeLine("A Asus4  A|Em7    |A", 2), "B Bsus4  B|F#m7   |B");
   assert.equal(transposeLine("|G     A   |D   |./.  |", 2), "|A     B   |E   |./.  |");
-  // An empty tab string, a tuning and a bar that ends in words are not chords.
-  const plain = ["E|----------------|", "Tuning: E A D G B E", "|G    A    |D   | fade out on D"];
+  // A chord may stand in brackets, and words may follow the last bar line.
+  assert.equal(transposeLine("(Am)   C  D  Am    C  (D G)", 2), "(Bm)   D  E  Bm    D  (E A)");
+  assert.equal(transposeLine("|G     A   |D   | fade out on D", 2), "|A     B   |E   | fade out on D");
+  assert.equal(transposeLine("|G#  | let ring", 1), "|A   | let ring");
+  assert.equal(transposeLine("E   C#m   x2", 2), "F#  D#m   x2");
+  assert.equal(transposeLine("Am – F (2x)", 2), "Bm – G (2x)");
+  // Tab strings, tunings, chord charts with their fingering, and sentences are not chords.
+  const plain = ["E|----------------|", "E|3 3 3 3|", "G |D fade out", "Tuning: E A D G B E", "Tuning: E A D G B E   Capo: 2",
+    "A      x02220", "Emaj7  021100", "Am7    x-0-2-2-1-3", "A charade", "(repeat)",
+    "This makes the chords G major, Am7, Fadd9, and C major.", "I suggest picking the A and D strings, and then up strum.",
+    "The only reason that there is the G is to connect the Am and the F so hit 'em quick."];
   for (const line of ["Today is gonna be the day", "A day in the life", "e|--3--2--|", "[Verse 1]", "x2", "", "am  em", "Then she said to me: A", ...plain]) {
     assert.equal(transposeLine(line, 3), line);
   }
@@ -382,5 +393,8 @@ test("the chords of a line are found where they are written, past labels, marks 
   assert.deepEqual(chordsInLine("\tC\tG"), [{ name: "C", index: 1 }, { name: "G", index: 3 }]);
   assert.deepEqual(chordsInLine("|Em7  |A Asus4  A|Em7"),
     [{ name: "Em7", index: 1 }, { name: "A", index: 7 }, { name: "Asus4", index: 9 }, { name: "A", index: 16 }, { name: "Em7", index: 18 }]);
+  assert.deepEqual(chordsInLine("(Am)  A7(#9)"), [{ name: "Am", index: 1 }, { name: "A7(#9)", index: 6 }]);
+  // The D in the words after the last bar line is left alone.
+  assert.deepEqual(chordsInLine("Outro: |G  A  |D  | fade out on D").map(chord => chord.name), ["G", "A", "D"]);
   assert.deepEqual(chordsInLine("A song about C and G"), []);
 });

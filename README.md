@@ -226,12 +226,14 @@ used offline.
    11 either way. Only lines made of chords change; lyrics, tabs and the saved
    text stay as they are, and chords keep their place over the words. Each
    song remembers its setting, and it travels in backups. A chord line may
-   start with a short label such as `Intro:`, and bar lines may touch the
-   chords, as in `|Em7  |A Asus4`. A line with other words in it, such as
-   `|G  |D  | fade out on D`, is not a chord line; neither is a `Tuning:`
-   line. Sharps or flats follow the key the song lands in, so G moved down two
-   semitones shows Bb, not A#. When a capo on frets 1 to 7 would bring the new
-   chords back to the original pitch, the control says which fret.
+   start with a short label such as `Intro:`. Bar lines may touch the chords,
+   as in `|Em7  |A Asus4`, and a chord may stand in brackets, as in `(Am)`.
+   Words may follow the last bar line, as in `|G  |D  | fade out on D`; they
+   are left as they are. A `Tuning:` line is not a chord line, and neither is
+   a chord with its fingering spelled out, such as `A  x02220`. Sharps or
+   flats follow the key the song lands in, so G moved down two semitones shows
+   Bb, not A#. When a capo on frets 1 to 7 would bring the new chords back to
+   the original pitch, the control says which fret.
 
    **Chord diagrams.** Tap or click a chord in the song to see how it is played
    on guitar, or choose **Chords** above the song to see every chord it uses.
