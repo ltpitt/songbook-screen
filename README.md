@@ -289,6 +289,11 @@ songs, song details and reading settings, and setlists as a JSON file
 (`songbook-screen/backup/v1`). The settings button shows a dot when a backup
 is overdue.
 
+**Appearance** in Settings chooses the theme. **Device** follows the light or
+dark setting of your phone or computer; **Light** and **Dark** override it on
+this device. The dark theme shows light text on a near-black page, for playing
+in dim rooms.
+
 - **Restore from file** opens a local copy and works offline.
 - **Restore from URL** fetches a direct HTTP(S) link to the backup. Use HTTPS on
   GitHub Pages. The host must allow the browser to read the file (CORS for

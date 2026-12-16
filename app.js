@@ -2051,9 +2051,32 @@ if (typeof document !== "undefined") {
     updateWakeLock();
   });
   window.addEventListener("resize", scheduleRender);
+  // Light or dark: the device's setting unless Settings overrides it. index.html
+  // applies the same rule before the first paint.
+  const THEME_KEY = "songbook-screen/theme";
+  const darkDevice = matchMedia("(prefers-color-scheme: dark)");
+  let theme = null;
+  try { theme = localStorage.getItem(THEME_KEY); } catch {}
+  function applyTheme() {
+    const choice = theme === "dark" || theme === "light" ? theme : "auto";
+    if (choice === "dark" || (choice === "auto" && darkDevice.matches)) document.documentElement.dataset.theme = "dark";
+    else delete document.documentElement.dataset.theme;
+    document.querySelectorAll('input[name="theme"]').forEach(input => { input.checked = input.value === choice; });
+  }
+  darkDevice.addEventListener?.("change", applyTheme);
+  document.querySelectorAll('input[name="theme"]').forEach(input => input.addEventListener("change", () => {
+    theme = input.value === "auto" ? null : input.value;
+    try {
+      if (theme) localStorage.setItem(THEME_KEY, theme); else localStorage.removeItem(THEME_KEY);
+    } catch {}
+    applyTheme();
+  }));
+  applyTheme();
+
   window.addEventListener("hashchange", route);
   // Another tab saved. Take over its library so this tab's next save doesn't undo it.
   window.addEventListener("storage", event => {
+    if (event.key === THEME_KEY) { theme = event.newValue; applyTheme(); }
     if (event.key !== STORAGE_KEY || !event.newValue) return;
     const shown = songs.find(song => song.id === currentId), unedited = !isDirty();
     try { readLibrary(JSON.parse(event.newValue)); } catch { return; }

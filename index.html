@@ -11,6 +11,8 @@
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="icon" type="image/png" href="icons/icon-192.png">
   <link rel="manifest" href="manifest.webmanifest">
+  <!-- Sets the dark theme before the first paint; app.js keeps it up to date with the same rule. -->
+  <script>try{var t=localStorage.getItem("songbook-screen/theme");if(t==="dark"||t!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches)document.documentElement.dataset.theme="dark"}catch(e){}</script>
   <link rel="stylesheet" href="styles.css">
   <title>Songbook Screen</title>
 </head>
@@ -87,6 +89,11 @@
             <p id="restore-url-help" class="muted small">Use a trusted, direct link to a backup file. If the host blocks browser access, download the file and restore it locally.</p>
           </form>
           <p id="restore-status" class="muted small" role="status"></p>
+        </div>
+        <div class="backup-section">
+          <h2>Appearance</h2>
+          <fieldset class="type-toggle theme-toggle"><legend class="visually-hidden">Theme</legend><label><input type="radio" name="theme" value="auto" checked><span>Device</span></label><label><input type="radio" name="theme" value="light"><span>Light</span></label><label><input type="radio" name="theme" value="dark"><span>Dark</span></label></fieldset>
+          <p class="muted small">Device follows the light or dark setting of your phone or computer.</p>
         </div>
       </section>
 
