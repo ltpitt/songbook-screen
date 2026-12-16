@@ -173,6 +173,10 @@
       <section class="reader-section" aria-labelledby="reader-heading">
         <div class="reader-heading">
           <div><p class="eyebrow">THE READING ROOM</p><h2 id="reader-heading">Your song, center stage.</h2><p id="layout-status" class="muted small" role="status">Add a song to begin.</p></div>
+          <div class="reader-transpose">
+            <span id="transpose-label">Transpose</span>
+            <div class="duration-stepper" role="group" aria-labelledby="transpose-label"><button id="transpose-down" class="button secondary" type="button" aria-label="Transpose down a semitone">−</button><output id="transpose-value" aria-live="off">0</output><button id="transpose-up" class="button secondary" type="button" aria-label="Transpose up a semitone">+</button></div>
+          </div>
           <div class="reader-settings">
             <label for="min-font">Minimum text size <output id="font-output" for="min-font">16 px</output></label>
             <input id="min-font" type="range" min="12" max="28" step="1" value="16">

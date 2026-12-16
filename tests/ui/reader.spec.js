@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { open } from "./helpers.js";
+import { open, stored } from "./helpers.js";
 
 test("the screen is kept awake only while a song is open", async ({ page }) => {
   await page.addInitScript(() => {
@@ -58,4 +58,24 @@ test("an update waits until the song is closed before it reloads the page", asyn
   await page.waitForFunction(() => navigator.serviceWorker.controller);
   await update();
   await expect.poll(sameLoad).toBe(false);
+});
+
+test("transposing shifts the chords on screen, is remembered and leaves the saved text alone", async ({ page }) => {
+  await open(page, "#/song/a");
+  await expect(page.locator("#song-display")).toContainText("C  G");
+  const up = page.getByRole("button", { name: "Transpose up a semitone" });
+  await up.click();
+  await up.click();
+  await expect(page.locator("#song-display")).toContainText("D  A\nfirst song words");
+  await expect(page.locator("#transpose-value")).toHaveText("+2");
+
+  await page.reload();
+  await expect(page.locator("#song-display")).toContainText("D  A\nfirst song words");
+  const song = (await stored(page)).songs.find(entry => entry.id === "a");
+  expect(song).toMatchObject({ content: "C  G\nfirst song words", transpose: 2 });
+
+  // Another song starts in its own key.
+  await page.goto("./#/song/b");
+  await expect(page.locator("#song-display")).toContainText("Am  F");
+  await expect(page.locator("#transpose-value")).toHaveText("0");
 });

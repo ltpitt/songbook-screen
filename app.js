@@ -66,6 +66,50 @@ export function wrapLine(line, maxChars) {
   return rows;
 }
 
+const NOTES = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+const SHARP_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+const FLAT_NAMES = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"];
+// Marks that may stand among the chords of a chord line: bar lines, repeats, "N.C.".
+const CHORD_FILLER = /^(?:\|+|\|:|:\||%|[-–~]+|\*+|N\.?C\.?|\(?x\d+\)?|\(?\d+x\)?)$/i;
+const isTranspose = value => Number.isInteger(value) && Math.abs(value) <= 11;
+
+// Moves a chord by `steps` semitones: its root and any bass note after a slash.
+export function transposeChord(chord, steps, flats = false) {
+  return chord.replace(/(^|\/)([A-G])([#b♯♭]?)/g, (_, lead, letter, accidental) => {
+    const note = NOTES[letter] + (accidental === "" ? 0 : "#♯".includes(accidental) ? 1 : -1);
+    return lead + (flats ? FLAT_NAMES : SHARP_NAMES)[(((note + steps) % 12) + 12) % 12];
+  });
+}
+
+// The words of a line made only of chords (and the marks above), or null for any other line.
+function chordLineTokens(line) {
+  const tokens = [...expandTabs(line).matchAll(/\S+/g)];
+  const isChord = token => /^[A-G]/.test(token) && CHORD.test(token);
+  if (!tokens.some(([token]) => isChord(token))) return null;
+  return tokens.every(([token]) => isChord(token) || CHORD_FILLER.test(token)) ? tokens : null;
+}
+
+// Transposes a line of chords and leaves every other line alone. Each chord keeps its
+// column, so it stays over its syllable; a longer name only pushes the next chord along
+// when the two would touch.
+export function transposeLine(line, steps, flats = false) {
+  const tokens = chordLineTokens(line);
+  if (!tokens) return line;
+  let out = "";
+  for (const token of tokens) {
+    const text = CHORD_FILLER.test(token[0]) ? token[0] : transposeChord(token[0], steps, flats);
+    out = out.padEnd(Math.max(token.index, out ? out.length + 1 : 0)) + text;
+  }
+  return out;
+}
+
+// A song written with flats keeps flats; any other song is spelled with sharps.
+export function transposeSong(lines, steps) {
+  if (!steps) return lines;
+  const flats = lines.some(line => chordLineTokens(line)?.some(([token]) => /(?:^|\/)[A-G][b♭]/.test(token)));
+  return lines.map(line => transposeLine(line, steps, flats));
+}
+
 // Display-time wrapping: chord/lyric pairs break together, guitar tab lines
 // are never wrapped, everything else word-wraps. The stored text is untouched.
 export function wrapSong(lines, maxChars) {
@@ -232,6 +276,7 @@ export function resolveEditRoute(hash, songs, setlists) {
 function songSettings(song) {
   const settings = {};
   if (Number(song.duration) >= 30 && Number(song.duration) <= 1200) settings.duration = Number(song.duration);
+  if (isTranspose(song.transpose) && song.transpose) settings.transpose = song.transpose;
   if (isMinFont(song.minFont)) settings.minFont = song.minFont;
   if (isBpm(song.bpm)) settings.bpm = Number(song.bpm);
   if (isMeter(song.meter)) settings.meter = song.meter;
@@ -393,7 +438,7 @@ if (typeof document !== "undefined") {
   const minFont = $("min-font");
   let defaultMinFont = minFont.value;
   let songs = [], currentId = null, playing = false, frame = 0, lastTime = null, scrollValue = 0, messageTimer = 0;
-  let renderFrame = 0, fileRequest = 0, viewMode = "home", backedUp = 0, duration = 180;
+  let renderFrame = 0, fileRequest = 0, viewMode = "home", backedUp = 0, duration = 180, transpose = 0;
   let editSongId = null, downloadedDraft = null;
   let metadataBatch = null, lookupAvailable = false, webOnly = false, webNoticeDismissed = false;
   // A setlist only references songs; currentSet is set while editing or playing one.
@@ -416,6 +461,15 @@ if (typeof document !== "undefined") {
     if (song) song.duration = duration;
     $("duration-value").textContent = formatDuration(duration);
     persist();
+  }
+
+  // Shifts the chords shown for this song; the saved text keeps its original key.
+  function setTranspose(value) {
+    transpose = Math.min(11, Math.max(-11, value));
+    const song = songs.find(entry => entry.id === currentId);
+    if (song && transpose) song.transpose = transpose;
+    else if (song) delete song.transpose;
+    persist(); scheduleRender();
   }
 
   // Keeps the screen on while a song is open. Browsers drop the lock when the page is hidden.
@@ -482,6 +536,7 @@ if (typeof document !== "undefined") {
     minFont.value = isMinFont(song.minFont) ? song.minFont : defaultMinFont;
     resetDetails(song);
     duration = Number(song.duration) >= 30 && Number(song.duration) <= 1200 ? Number(song.duration) : 180;
+    transpose = isTranspose(song.transpose) ? song.transpose : 0;
     bpm = isBpm(song.bpm) ? Number(song.bpm) : null;
     meter = isMeter(song.meter) ? song.meter : "4/4";
     updateTempoControls(true);
@@ -589,7 +644,7 @@ if (typeof document !== "undefined") {
   function persist({ library = songs, savedSetlists = setlists, draftId = currentId, defaultFont = defaultMinFont } = {}) {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify({
-        songs: library, setlists: savedSetlists, draft: { id: draftId, title: title.value, content: content.value, lengthText: lengthInput.value, genreText: genreInput.value, duration, bpm, meter },
+        songs: library, setlists: savedSetlists, draft: { id: draftId, title: title.value, content: content.value, lengthText: lengthInput.value, genreText: genreInput.value, duration, transpose, bpm, meter },
         minFont: defaultFont, backedUp, countIn, linkMetronome
       }));
       return true;
@@ -622,6 +677,7 @@ if (typeof document !== "undefined") {
         content.value = saved.draft.content;
         currentId = songs.some(song => song.id === saved.draft.id) ? saved.draft.id : null;
         if (Number(saved.draft.duration) >= 30 && Number(saved.draft.duration) <= 1200) duration = Number(saved.draft.duration);
+        if (isTranspose(saved.draft.transpose)) transpose = saved.draft.transpose;
         const currentSong = songs.find(song => song.id === currentId) || saved.draft;
         const draftHasTempo = isMeter(saved.draft.meter) && (saved.draft.bpm === null || isBpm(saved.draft.bpm));
         const tempo = draftHasTempo ? saved.draft : currentSong;
@@ -961,6 +1017,7 @@ if (typeof document !== "undefined") {
     pause();
     $("reading-title").textContent = (title.value || "Untitled song").toLocaleUpperCase();
     $("font-output").textContent = `${minFont.value} px`;
+    $("transpose-value").textContent = transpose > 0 ? `+${transpose}` : transpose < 0 ? `−${-transpose}` : "0";
     const hasText = content.value.length > 0;
     $("reader-empty").hidden = hasText;
     display.replaceChildren();
@@ -973,7 +1030,7 @@ if (typeof document !== "undefined") {
       updateDurationControl(false);
       return;
     }
-    const lines = content.value.split(/\r\n|\r|\n/);
+    const lines = transposeSong(content.value.split(/\r\n|\r|\n/), transpose);
     const style = getComputedStyle(display);
     const gap = parseFloat(style.columnGap) || 0;
     const availableHeight = view.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
@@ -1048,6 +1105,8 @@ if (typeof document !== "undefined") {
   }
   stepperHold($("duration-down"), () => setDuration(duration - 15));
   stepperHold($("duration-up"), () => setDuration(duration + 15));
+  stepperHold($("transpose-down"), () => setTranspose(transpose - 1));
+  stepperHold($("transpose-up"), () => setTranspose(transpose + 1));
   $("save-song").addEventListener("click", () => {
     const editing = viewMode === "edit";
     if (!editing && viewMode !== "add") return;
@@ -1067,7 +1126,7 @@ if (typeof document !== "undefined") {
     lengthInput.value = lengthSeconds === null ? "" : formatSongLength(lengthSeconds);
     genreInput.value = genreInput.value.trim();
     const changes = {
-      title: title.value, content: content.value, duration,
+      title: title.value, content: content.value, duration, transpose: transpose || undefined,
       lengthSeconds: lengthSeconds ?? undefined, genre: genreInput.value || undefined,
       bpm: bpm ?? undefined, meter: meter === "4/4" ? undefined : meter,
     };
@@ -1103,7 +1162,7 @@ if (typeof document !== "undefined") {
   // Replaces the open song with a new unsaved one, without asking.
   function setDraft(song) {
     downloadedDraft = null;
-    currentId = null; title.value = song.title; content.value = song.content; duration = 180; bpm = null; meter = "4/4";
+    currentId = null; title.value = song.title; content.value = song.content; duration = 180; transpose = 0; bpm = null; meter = "4/4";
     minFont.value = defaultMinFont;
     resetDetails();
     stopMetronome(); updateTempoControls(true);

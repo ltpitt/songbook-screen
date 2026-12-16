@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chooseLayout, splitColumns, scrollPosition, parseSongFile, wrapSong, wrapChordPair, wrapLine, expandTabs, isTabLine, buildBackup, parseBackup, loadBackupUrl, mergeBackup, clickInterval, clickAccent, tapTempo, byName, parseSongLength, setlistLengthSummary, songMeta, resolveEditRoute, decodeRouteId, backupConflicts } from "./app.js";
+import { chooseLayout, splitColumns, scrollPosition, parseSongFile, wrapSong, wrapChordPair, wrapLine, expandTabs, isTabLine, buildBackup, parseBackup, loadBackupUrl, mergeBackup, clickInterval, clickAccent, tapTempo, byName, parseSongLength, setlistLengthSummary, songMeta, resolveEditRoute, decodeRouteId, backupConflicts, transposeChord, transposeLine, transposeSong } from "./app.js";
 
 test("fitting chooses the largest readable size and keeps columns in reading order", () => {
   const lines = ["A", "", "  B", "C", "D", "E"];
@@ -317,4 +317,37 @@ test("lists sort A–Z ignoring case, accents and a leading The, without touchin
   assert.deepEqual(byName(items, item => item.title).map(item => item.title),
     ["angie", "Bohemian", "Él", "Song 2", "Song 10", "the Wall", "Zombie"]);
   assert.equal(items[0].title, "the Wall");
+});
+
+test("transposing moves roots and bass notes and keeps the song's sharps or flats", () => {
+  assert.equal(transposeChord("Am7", 2), "Bm7");
+  assert.equal(transposeChord("D/F#", -2), "C/E");
+  assert.equal(transposeChord("B", 1), "C");
+  assert.equal(transposeChord("C", -1), "B");
+  assert.equal(transposeChord("F#m", 1, true), "Gm");
+  assert.equal(transposeChord("Ebmaj7/Bb", 3, true), "Gbmaj7/Db");
+  assert.equal(transposeChord("A7sus4", 13), "A#7sus4");
+
+  // No flats in the song: sharps. One flat chord anywhere: flats throughout.
+  assert.deepEqual(transposeSong(["C  G  Am", "words stay as they are"], 1), ["C# G# A#m", "words stay as they are"]);
+  assert.deepEqual(transposeSong(["F  Bb", "A day in the life", "C/E"], 1), ["Gb B", "A day in the life", "Db/F"]);
+  const lines = ["C  G"];
+  assert.equal(transposeSong(lines, 0), lines);
+});
+
+test("transposed chords stay over their words and only chord lines change", () => {
+  assert.equal(transposeLine("Em7        G", 1), "Fm7        G#");
+  // A longer name pushes the next chord along only when they would touch.
+  assert.equal(transposeLine("A B   C", 1), "A# C  C#");
+  assert.equal(transposeLine("| C | G |  N.C.  (x2)", 2), "| D | A |  N.C.  (x2)");
+  assert.equal(transposeLine("\tC\tG", 2), "    D   A");
+  for (const line of ["Today is gonna be the day", "A day in the life", "e|--3--2--|", "[Verse 1]", "x2", "", "am  em"]) {
+    assert.equal(transposeLine(line, 3), line);
+  }
+});
+
+test("a song's transposition travels in backups, and zero is not stored", () => {
+  const songs = [{ id: "a", title: "A", content: "x", transpose: -3 }, { id: "b", title: "B", content: "y", transpose: 0 }, { id: "c", title: "C", content: "z", transpose: 12 }];
+  const parsed = parseBackup(JSON.stringify(buildBackup(songs, { minFont: 16 })));
+  assert.deepEqual(parsed.songs.map(song => song.transpose), [-3, undefined, undefined]);
 });

@@ -186,3 +186,6 @@ body.in-setlist.view-reader:not(.is-fullscreen) main{padding-bottom:calc(204px +
 .message-action{margin-left:12px;padding:4px 12px;border:1px solid #ffffff80;border-radius:999px;background:transparent;color:inherit;font:inherit;font-weight:700;cursor:pointer}
 .message-action:hover{background:#ffffff26}
 .message-action:focus-visible{outline:3px solid #a9cdb8;outline-offset:2px}
+.reader-transpose{margin-left:auto;display:flex;align-items:center;gap:10px}
+.reader-transpose>span{font-size:11px;font-weight:700;color:#4a5b50}
+#transpose-value{font:600 13px var(--mono);color:var(--ink);min-width:34px;text-align:center}
