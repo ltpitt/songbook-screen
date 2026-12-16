@@ -9,13 +9,15 @@ export const library = (extra = {}) => ({
   draft: { id: null, title: "", content: "" }, minFont: "16", backedUp: 0, ...extra,
 });
 
-// Opens the app at `hash` with `data` already saved. Confirmations are accepted and returned.
-export async function open(page, hash = "", data = library()) {
+// Opens the app at `hash` with `data` (and any `extra` storage entries) already saved.
+// Confirmations are accepted and returned.
+export async function open(page, hash = "", data = library(), extra = {}) {
   const dialogs = [];
   page.on("dialog", dialog => { dialogs.push(dialog.message()); dialog.accept(); });
   // Same origin, but not the app, so the data is in place before the app starts.
   await page.goto("styles.css");
-  await page.evaluate(([key, value]) => localStorage.setItem(key, value), [STORAGE_KEY, JSON.stringify(data)]);
+  await page.evaluate(entries => { for (const [key, value] of entries) localStorage.setItem(key, value); },
+    Object.entries({ [STORAGE_KEY]: JSON.stringify(data), ...extra }));
   await page.goto(`./${hash}`);
   return dialogs;
 }

@@ -437,6 +437,8 @@ if (typeof document !== "undefined") {
   }
   const minFont = $("min-font");
   let defaultMinFont = minFont.value;
+  // librarySize is the length of the saved data; capacity is how long this browser lets it grow.
+  let librarySize = 0, capacity = 0;
   let songs = [], currentId = null, playing = false, frame = 0, lastTime = null, scrollValue = 0, messageTimer = 0;
   let renderFrame = 0, fileRequest = 0, viewMode = "home", backedUp = 0, duration = 180, transpose = 0;
   let editSongId = null, downloadedDraft = null;
@@ -523,7 +525,7 @@ if (typeof document !== "undefined") {
       : mode === "edit" ? "Edit song – Songbook Screen"
       : mode === "settings" ? "Settings – Songbook Screen"
       : mode === "set" ? `${setlists.find(set => set.id === currentSet?.id)?.name || "Untitled setlist"} – Songbook Screen` : "Songbook Screen";
-    if (mode === "settings") $("settings-heading").focus();
+    if (mode === "settings") { updateSettingsStatus(); $("settings-heading").focus(); }
     else if (leavingSettings && mode === "home") $("settings-button").focus();
     updateWakeLock();
     applyUpdate();
@@ -643,10 +645,12 @@ if (typeof document !== "undefined") {
 
   function persist({ library = songs, savedSetlists = setlists, draftId = currentId, defaultFont = defaultMinFont } = {}) {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({
+      const text = JSON.stringify({
         songs: library, setlists: savedSetlists, draft: { id: draftId, title: title.value, content: content.value, lengthText: lengthInput.value, genreText: genreInput.value, duration, transpose, bpm, meter },
         minFont: defaultFont, backedUp, countIn, linkMetronome
-      }));
+      });
+      localStorage.setItem(STORAGE_KEY, text);
+      librarySize = text.length;
       return true;
     } catch {
       notify("Could not save on this device. Storage may be full or unavailable; keep this page open to avoid losing your text.", true);
@@ -669,7 +673,9 @@ if (typeof document !== "undefined") {
 
   function restore() {
     try {
-      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
+      const text = localStorage.getItem(STORAGE_KEY) || "null";
+      librarySize = text.length;
+      const saved = JSON.parse(text);
       if (!saved || typeof saved !== "object") return;
       readLibrary(saved);
       if (saved.draft && typeof saved.draft.title === "string" && typeof saved.draft.content === "string") {
@@ -842,7 +848,7 @@ if (typeof document !== "undefined") {
     const placeholder = onSets ? "Search your setlists…" : "Search songs or genres…";
     $("library-search").placeholder = placeholder;
     $("library-search").setAttribute("aria-label", placeholder.slice(0, -1));
-    updateBackupStatus();
+    updateSettingsStatus();
     if (onSets) { renderSetlistIndex(); return; }
     const filter = $("library-search").value.trim().toLocaleLowerCase();
     const visible = byName(songs.filter(song => songMatches(song, filter)), songTitle);
@@ -1807,12 +1813,51 @@ if (typeof document !== "undefined") {
     }
   });
 
-  function updateBackupStatus() {
+  // Browsers cap this storage at a few million characters, and the cap differs between
+  // them. It is measured once per device by filling the free space with a throwaway entry.
+  const CAPACITY_KEY = "songbook-screen/capacity", PROBE_KEY = "songbook-screen/probe";
+  function measureCapacity() {
+    const measure = () => {
+      try {
+        // Another tab may have measured while this one waited its turn.
+        capacity = Number(localStorage.getItem(CAPACITY_KEY)) || 0;
+        if (!capacity) {
+          let fits = 0, tooBig = 16 * 1024 * 1024;
+          try {
+            while (tooBig - fits > 32 * 1024) {
+              const size = (fits + tooBig) >> 1;
+              try { localStorage.setItem(PROBE_KEY, "x".repeat(size)); fits = size; } catch { tooBig = size; }
+            }
+          } finally {
+            localStorage.removeItem(PROBE_KEY);
+          }
+          capacity = fits + librarySize;
+          localStorage.setItem(CAPACITY_KEY, String(capacity));
+        }
+      } catch {
+        capacity = 0;
+      }
+      updateSettingsStatus();
+    };
+    // One tab at a time: another tab's throwaway entry would make the space look smaller.
+    if (navigator.locks) navigator.locks.request(CAPACITY_KEY, measure).catch(() => {});
+    else measure();
+  }
+
+  // The dot on the settings button means something in Settings needs attention.
+  function updateSettingsStatus() {
     const days = backedUp ? Math.floor((Date.now() - backedUp) / 86_400_000) : null;
     $("backup-status").textContent = backedUp
       ? `Last backed up ${days === 0 ? "today" : days === 1 ? "yesterday" : `${days} days ago`}`
       : "Last backed up: never";
-    $("backup-dot").hidden = !(songs.length && (!backedUp || days > 30));
+    const use = capacity ? librarySize / capacity : 0, nearlyFull = use >= 0.8;
+    const share = use < 0.01 ? "less than 1%" : `${Math.min(100, Math.round(use * 100))}%`;
+    const storage = $("storage-status");
+    storage.hidden = !capacity;
+    storage.classList.toggle("warning", nearlyFull);
+    storage.textContent = `Your library fills ${share} of the space this browser allows.${nearlyFull
+      ? " Once it is full, changes can no longer be saved. Download a backup, then remove songs you no longer need." : ""}`;
+    $("backup-dot").hidden = !(nearlyFull || (songs.length && (!backedUp || days > 30)));
   }
 
   $("settings-button").addEventListener("click", () => { location.hash = "#/settings"; });
@@ -1825,7 +1870,7 @@ if (typeof document !== "undefined") {
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
     backedUp = Date.now();
     if (!persist()) return;
-    updateBackupStatus();
+    updateSettingsStatus();
     notify(`Backup of ${plural(songs.length, "song")}${setlists.length ? ` and ${plural(setlists.length, "setlist")}` : ""} downloaded. Keep the file somewhere safe.`);
   });
   let restoreRequest = null;
@@ -2080,6 +2125,7 @@ if (typeof document !== "undefined") {
     if (event.key !== STORAGE_KEY || !event.newValue) return;
     const shown = songs.find(song => song.id === currentId), unedited = !isDirty();
     try { readLibrary(JSON.parse(event.newValue)); } catch { return; }
+    librarySize = event.newValue.length;
     const song = songs.find(entry => entry.id === currentId);
     if (shown && !song) {
       // The open song was deleted there. Only unsaved edits are worth keeping as a draft.
@@ -2099,7 +2145,14 @@ if (typeof document !== "undefined") {
   if ("ResizeObserver" in window) new ResizeObserver(scheduleRender).observe(view);
   // Re-measure once the bundled song font arrives, so widths match what is shown.
   if (document.fonts?.ready) document.fonts.ready.then(scheduleRender);
+  try {
+    // A measurement that was cut short must not keep the storage filled.
+    localStorage.removeItem(PROBE_KEY);
+    capacity = Number(localStorage.getItem(CAPACITY_KEY)) || 0;
+  } catch {}
   restore(); updateTempoControls(); renderLibrary(); route();
+  // Measuring writes a few megabytes, so it waits until the app has settled.
+  if (!capacity) setTimeout(measureCapacity, 3000);
   // Ask the browser to protect this origin's storage from eviction.
   navigator.storage?.persist?.().catch(() => {});
   if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {

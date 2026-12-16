@@ -193,3 +193,4 @@ body.in-setlist.view-reader:not(.is-fullscreen) main{padding-bottom:calc(204px +
 #transpose-value{font:600 13px var(--mono);color:var(--ink);min-width:34px;text-align:center}
 .theme-toggle{display:inline-flex;margin-top:12px}
 .theme-toggle span{padding:0 16px}
+#storage-status.warning{color:var(--warm-37);font-weight:600}

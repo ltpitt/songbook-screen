@@ -287,7 +287,13 @@ They are not synced, and clearing browser data can remove them. Open **Settings*
 from the **☰** button in the library. **Download backup** exports your saved
 songs, song details and reading settings, and setlists as a JSON file
 (`songbook-screen/backup/v1`). The settings button shows a dot when a backup
-is overdue.
+is overdue or the library is close to the browser's storage limit.
+
+Browsers cap how much the app may store, at a few million characters, and the
+cap differs between them. The app measures it once per device, and Settings
+then shows the share your library fills. From 80% it warns you to download a
+backup and remove songs you no longer need, because a full library can no
+longer be saved.
 
 **Appearance** in Settings chooses the theme. **Device** follows the light or
 dark setting of your phone or computer; **Light** and **Dark** override it on

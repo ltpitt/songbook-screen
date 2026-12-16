@@ -55,3 +55,13 @@ test("a song deleted in another tab closes here without a prompt", async ({ page
   await expect(other.locator("#song-display")).toContainText("second song words");
   expect(dialogs).toEqual([]);
 });
+
+test("two tabs measuring the storage limit at once agree on a sensible value", async ({ page, context }) => {
+  await open(page);
+  const other = await context.newPage();
+  await other.goto("./");
+  const capacity = tab => tab.evaluate(() => Number(localStorage.getItem("songbook-screen/capacity")));
+  await expect.poll(() => capacity(page), { timeout: 15_000 }).toBeGreaterThan(1_000_000);
+  await other.getByRole("button", { name: "Open settings" }).click();
+  await expect(other.locator("#storage-status")).toHaveText("Your library fills less than 1% of the space this browser allows.");
+});
