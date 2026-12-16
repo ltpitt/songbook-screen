@@ -209,17 +209,19 @@ const setRoute = (id, position) => `#/set/${encodeURIComponent(id)}${position ? 
 const editRoute = (id, set) =>
   `#/edit/${encodeURIComponent(id)}${set ? `/${encodeURIComponent(set.id)}/${set.index + 1}` : ""}`;
 
-export function resolveEditRoute(hash, songs, setlists) {
-  const match = /^#\/edit\/([^/]+)(?:\/([^/]+)\/([1-9]\d*))?$/.exec(hash);
-  if (!match) return null;
-  let id, setId;
-  try {
-    id = decodeURIComponent(match[1]);
-    if (match[2]) setId = decodeURIComponent(match[2]);
-  } catch (error) {
+// null for a damaged address, so it counts as "not found" instead of stopping the app.
+export function decodeRouteId(text) {
+  try { return decodeURIComponent(text); } catch (error) {
     if (!(error instanceof URIError)) throw error;
     return null;
   }
+}
+
+export function resolveEditRoute(hash, songs, setlists) {
+  const match = /^#\/edit\/([^/]+)(?:\/([^/]+)\/([1-9]\d*))?$/.exec(hash);
+  if (!match) return null;
+  const id = decodeRouteId(match[1]), setId = match[2] && decodeRouteId(match[2]);
+  if (id === null || setId === null) return null;
   const song = songs.find(entry => entry.id === id);
   if (!song) return null;
   const index = Number(match[3]) - 1;
@@ -448,14 +450,15 @@ if (typeof document !== "undefined") {
     const previousEdit = viewMode === "edit" ? editRoute(editSongId, previous) : null;
     currentSet = null;
     if (hash.startsWith("#/song/")) {
-      const id = decodeURIComponent(hash.slice("#/song/".length));
+      const id = decodeRouteId(hash.slice("#/song/".length));
       const song = songs.find(entry => entry.id === id);
       if (!song) { location.replace("#/"); return; }
       if (!loadSong(song)) { location.replace(previousEdit || "#/"); return; }
       setView("reader");
     } else if (hash.startsWith("#/set/")) {
       const [rawId, rawPosition] = hash.slice("#/set/".length).split("/");
-      const set = setlists.find(entry => entry.id === decodeURIComponent(rawId));
+      const setId = decodeRouteId(rawId);
+      const set = setlists.find(entry => entry.id === setId);
       if (!set) { location.replace("#/sets"); return; }
       if (rawPosition === undefined) {
         currentSet = { id: set.id, index: -1 };

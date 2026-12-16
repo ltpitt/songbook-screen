@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chooseLayout, splitColumns, scrollPosition, parseSongFile, wrapSong, wrapChordPair, wrapLine, expandTabs, isTabLine, buildBackup, parseBackup, loadBackupUrl, mergeBackup, clickInterval, clickAccent, tapTempo, byName, parseSongLength, setlistLengthSummary, songMeta, resolveEditRoute } from "./app.js";
+import { chooseLayout, splitColumns, scrollPosition, parseSongFile, wrapSong, wrapChordPair, wrapLine, expandTabs, isTabLine, buildBackup, parseBackup, loadBackupUrl, mergeBackup, clickInterval, clickAccent, tapTempo, byName, parseSongLength, setlistLengthSummary, songMeta, resolveEditRoute, decodeRouteId } from "./app.js";
 
 test("fitting chooses the largest readable size and keeps columns in reading order", () => {
   const lines = ["A", "", "  B", "C", "D", "E"];
@@ -36,6 +36,11 @@ test("edit routes target an existing song and retain its exact setlist occurrenc
   assert.deepEqual(resolveEditRoute("#/edit/song%2Fa", songs, setlists), { song, set: null });
   assert.equal(resolveEditRoute("#/edit/missing/set%2F1/1", songs, setlists), null);
   assert.equal(resolveEditRoute("#/edit/%", songs, setlists), null);
+});
+
+test("a damaged address decodes to nothing instead of throwing", () => {
+  assert.equal(decodeRouteId("song%2Fa"), "song/a");
+  assert.equal(decodeRouteId("%E0%A4%A"), null);
 });
 
 test("restore loads direct backup links without sharing credentials or referrer", async () => {
