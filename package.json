@@ -9,6 +9,7 @@
   "scripts": {
     "start": "node server.mjs",
     "build": "node build-pages.mjs",
+    "pretest": "node -e \"if(parseInt(process.versions.node)<20){console.error('Songbook Screen needs Node.js 20 or newer; this is '+process.version);process.exit(1)}\"",
     "test": "node --test app.test.js tests/*.test.js",
     "test:ui": "playwright test",
     "test:pdf": "node --test tests/pdf-import.test.js"
