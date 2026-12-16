@@ -65,3 +65,40 @@ test("two tabs measuring the storage limit at once agree on a sensible value", a
   await other.getByRole("button", { name: "Open settings" }).click();
   await expect(other.locator("#storage-status")).toHaveText("Your library fills less than 1% of the space this browser allows.");
 });
+
+async function typeDraft(page, title, text) {
+  await page.getByRole("button", { name: "Add song" }).click();
+  await page.getByLabel("Song title").fill(title);
+  await page.getByLabel("Song text").fill(text);
+}
+
+test("two tabs each keep their own unsaved draft through a reload", async ({ page, context }) => {
+  await open(page);
+  const other = await context.newPage();
+  await other.goto("./");
+  await typeDraft(page, "First draft", "written in the first tab");
+  await typeDraft(other, "Second draft", "written in the second tab");
+
+  await page.reload();
+  await expect(page.getByLabel("Song title")).toHaveValue("First draft");
+  await expect(page.getByLabel("Song text")).toHaveValue("written in the first tab");
+  await other.reload();
+  await expect(other.getByLabel("Song title")).toHaveValue("Second draft");
+});
+
+test("a tab with nothing unsaved leaves another tab's draft for the next start", async ({ page, context }) => {
+  await open(page);
+  const other = await context.newPage();
+  await other.goto("./");
+  await typeDraft(page, "Only draft", "not saved yet");
+
+  // Opening a song saves from the other tab, which has no unsaved text of its own.
+  await row(other, "Beta Song").locator(".song-load").click();
+  await expect(other.locator("#song-display")).toContainText("second song words");
+  expect((await stored(other)).draft).toMatchObject({ title: "Only draft", content: "not saved yet" });
+
+  // A tab opened later, like the app after a restart, finds the draft waiting.
+  const later = await context.newPage();
+  await later.goto("./#/add");
+  await expect(later.getByLabel("Song title")).toHaveValue("Only draft");
+});

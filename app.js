@@ -484,6 +484,23 @@ if (typeof document !== "undefined") {
   let bpm = null, meter = "4/4", countIn = false, linkMetronome = false;
 
   const newId = () => globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+  // The unsaved draft is kept twice. Each tab keeps its own for the length of its session,
+  // so a reload brings back that tab's text. One more is kept for the whole device, so a
+  // draft survives closing the app; a tab with nothing unsaved leaves another tab's there.
+  const DRAFT_KEY = "songbook-screen/draft", TAB_KEY = "songbook-screen/tab";
+  let tabId = newId(), otherDraft = null;
+  try {
+    tabId = sessionStorage.getItem(TAB_KEY) || tabId;
+    sessionStorage.setItem(TAB_KEY, tabId);
+  } catch {}
+  const isDraft = draft => Boolean(draft) && typeof draft.title === "string" && typeof draft.content === "string";
+  // A draft from another tab that holds text the library does not have.
+  function unsavedElsewhere(draft) {
+    if (!isDraft(draft) || draft.tab === tabId) return false;
+    const song = songs.find(entry => entry.id === draft.id);
+    return song ? song.title !== draft.title || song.content !== draft.content : Boolean(draft.title || draft.content);
+  }
   const formatDuration = seconds => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
   // The scroll pace derives from "finish the song in `duration` seconds", so it
@@ -680,8 +697,10 @@ if (typeof document !== "undefined") {
 
   function persist({ library = songs, savedSetlists = setlists, draftId = currentId, defaultFont = defaultMinFont } = {}) {
     try {
+      const draft = { tab: tabId, id: draftId, title: title.value, content: content.value, lengthText: lengthInput.value, genreText: genreInput.value, duration, transpose, bpm, meter };
+      try { sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft)); } catch {}
       const text = JSON.stringify({
-        songs: library, setlists: savedSetlists, draft: { id: draftId, title: title.value, content: content.value, lengthText: lengthInput.value, genreText: genreInput.value, duration, transpose, bpm, meter },
+        songs: library, setlists: savedSetlists, draft: otherDraft && !isDirty() ? otherDraft : draft,
         minFont: defaultFont, backedUp, countIn, linkMetronome
       });
       localStorage.setItem(STORAGE_KEY, text);
@@ -713,18 +732,27 @@ if (typeof document !== "undefined") {
       const saved = JSON.parse(text);
       if (!saved || typeof saved !== "object") return;
       readLibrary(saved);
-      if (saved.draft && typeof saved.draft.title === "string" && typeof saved.draft.content === "string") {
-        title.value = saved.draft.title;
-        content.value = saved.draft.content;
-        currentId = songs.some(song => song.id === saved.draft.id) ? saved.draft.id : null;
-        if (Number(saved.draft.duration) >= 30 && Number(saved.draft.duration) <= 1200) duration = Number(saved.draft.duration);
-        if (isTranspose(saved.draft.transpose)) transpose = saved.draft.transpose;
-        const currentSong = songs.find(song => song.id === currentId) || saved.draft;
-        const draftHasTempo = isMeter(saved.draft.meter) && (saved.draft.bpm === null || isBpm(saved.draft.bpm));
-        const tempo = draftHasTempo ? saved.draft : currentSong;
-        lengthInput.value = typeof saved.draft.lengthText === "string" ? saved.draft.lengthText
+      let draft = saved.draft;
+      try {
+        // After a reload this tab's own draft comes back, whatever another tab left on the device.
+        const own = JSON.parse(sessionStorage.getItem(DRAFT_KEY) || "null");
+        if (isDraft(own)) {
+          if (unsavedElsewhere(draft)) otherDraft = draft;
+          draft = own;
+        }
+      } catch {}
+      if (isDraft(draft)) {
+        title.value = draft.title;
+        content.value = draft.content;
+        currentId = songs.some(song => song.id === draft.id) ? draft.id : null;
+        if (Number(draft.duration) >= 30 && Number(draft.duration) <= 1200) duration = Number(draft.duration);
+        if (isTranspose(draft.transpose)) transpose = draft.transpose;
+        const currentSong = songs.find(song => song.id === currentId) || draft;
+        const draftHasTempo = isMeter(draft.meter) && (draft.bpm === null || isBpm(draft.bpm));
+        const tempo = draftHasTempo ? draft : currentSong;
+        lengthInput.value = typeof draft.lengthText === "string" ? draft.lengthText
           : isSongLength(currentSong.lengthSeconds) ? formatSongLength(currentSong.lengthSeconds) : "";
-        genreInput.value = typeof saved.draft.genreText === "string" ? saved.draft.genreText : isGenre(currentSong.genre) ? currentSong.genre : "";
+        genreInput.value = typeof draft.genreText === "string" ? draft.genreText : isGenre(currentSong.genre) ? currentSong.genre : "";
         if (isBpm(tempo.bpm)) bpm = Number(tempo.bpm);
         if (isMeter(tempo.meter)) meter = tempo.meter;
       }
@@ -2161,8 +2189,10 @@ if (typeof document !== "undefined") {
     if (event.key === THEME_KEY) { theme = event.newValue; applyTheme(); }
     if (event.key !== STORAGE_KEY || !event.newValue) return;
     const shown = songs.find(song => song.id === currentId), unedited = !isDirty();
-    try { readLibrary(JSON.parse(event.newValue)); } catch { return; }
+    let saved;
+    try { readLibrary(saved = JSON.parse(event.newValue)); } catch { return; }
     librarySize = event.newValue.length;
+    otherDraft = unsavedElsewhere(saved.draft) ? saved.draft : null;
     const song = songs.find(entry => entry.id === currentId);
     if (shown && !song) {
       // The open song was deleted there. Only unsaved edits are worth keeping as a draft.
