@@ -11,7 +11,7 @@
     "build": "node build-pages.mjs",
     "pretest": "node -e \"const [a,b]=process.versions.node.split('.').map(Number);if(a<22||a===22&&b<13){console.error('Songbook Screen needs Node.js 22.13 or newer; this is '+process.version);process.exit(1)}\"",
     "test": "node --test app.test.js tests/*.test.js",
-    "test:ui": "playwright test",
+    "test:ui": "playwright test --project=chrome",
     "test:pdf": "node --test tests/pdf-import.test.js"
   },
   "dependencies": {

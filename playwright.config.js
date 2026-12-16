@@ -9,7 +9,14 @@ export default defineConfig({
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? "github" : "list",
-  use: { baseURL: `http://127.0.0.1:${PORT}/`, channel: "chrome" },
+  use: { baseURL: `http://127.0.0.1:${PORT}/` },
+  // "chrome" is what `npm run test:ui` and CI run. The other two need a one-time
+  // `npx playwright install webkit firefox` and are run with --project.
+  projects: [
+    { name: "chrome", use: { channel: "chrome" } },
+    { name: "webkit", use: { browserName: "webkit" } },
+    { name: "firefox", use: { browserName: "firefox" } },
+  ],
   webServer: {
     command: "node server.mjs",
     // Without ugpdf, downloads stay switched off, so no test reaches Ultimate Guitar.

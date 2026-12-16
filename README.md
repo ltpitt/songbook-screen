@@ -343,6 +343,10 @@ installed, and plays through a handful of flows with
 tabs, setlists and the reader. It starts its own server on port 8765 and uses
 its own empty library, not yours.
 
+The same tests run in the engines behind Safari and Firefox. Download those
+once with `npx playwright install webkit firefox`, then run
+`npx playwright test --project=webkit --project=firefox`.
+
 When changing shell files, increment `CACHE_VERSION` in `service-worker.js`.
 The PDF.js asset list there is pinned to the dependency version and must be
 updated when that dependency changes. Pages builds additionally derive their
