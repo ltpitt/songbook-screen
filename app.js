@@ -472,8 +472,9 @@ if (typeof document !== "undefined") {
   }
   const minFont = $("min-font");
   let defaultMinFont = minFont.value;
-  // librarySize is the length of the saved data; capacity is how long this browser lets it grow.
-  let librarySize = 0, capacity = 0;
+  // savedText is the stored data this tab last read or wrote; capacity is how long this
+  // browser lets it grow.
+  let savedText = "", capacity = 0;
   let songs = [], currentId = null, playing = false, frame = 0, lastTime = null, scrollValue = 0, messageTimer = 0;
   let renderFrame = 0, fileRequest = 0, viewMode = "home", backedUp = 0, duration = 180, transpose = 0;
   let editSongId = null, downloadedDraft = null;
@@ -707,7 +708,7 @@ if (typeof document !== "undefined") {
         minFont: defaultFont, backedUp, countIn, linkMetronome
       });
       localStorage.setItem(STORAGE_KEY, text);
-      librarySize = text.length;
+      savedText = text;
       return true;
     } catch {
       notify("Could not save on this device. Storage may be full or unavailable; keep this page open to avoid losing your text.", true);
@@ -731,7 +732,7 @@ if (typeof document !== "undefined") {
   function restore() {
     try {
       const text = localStorage.getItem(STORAGE_KEY) || "null";
-      librarySize = text.length;
+      savedText = text;
       const saved = JSON.parse(text);
       if (!saved || typeof saved !== "object") return;
       readLibrary(saved);
@@ -1899,7 +1900,7 @@ if (typeof document !== "undefined") {
           } finally {
             localStorage.removeItem(PROBE_KEY);
           }
-          capacity = fits + librarySize;
+          capacity = fits + savedText.length;
           localStorage.setItem(CAPACITY_KEY, String(capacity));
         }
       } catch {
@@ -1918,7 +1919,7 @@ if (typeof document !== "undefined") {
     $("backup-status").textContent = backedUp
       ? `Last backed up ${days === 0 ? "today" : days === 1 ? "yesterday" : `${days} days ago`}`
       : "Last backed up: never";
-    const use = capacity ? librarySize / capacity : 0, nearlyFull = use >= 0.8;
+    const use = capacity ? savedText.length / capacity : 0, nearlyFull = use >= 0.8;
     const share = use < 0.01 ? "less than 1%" : `${Math.min(100, Math.round(use * 100))}%`;
     const storage = $("storage-status");
     storage.hidden = !capacity;
@@ -2160,7 +2161,7 @@ if (typeof document !== "undefined") {
     else if (event.key.toLowerCase() === "r") { event.preventDefault(); resetScroll(); }
   });
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) { pause(); stopMetronome(); }
+    if (document.hidden) { pause(); stopMetronome(); } else syncLibrary();
     updateWakeLock();
   });
   window.addEventListener("resize", scheduleRender);
@@ -2187,14 +2188,17 @@ if (typeof document !== "undefined") {
   applyTheme();
 
   window.addEventListener("hashchange", route);
-  // Another tab saved. Take over its library so this tab's next save doesn't undo it.
-  window.addEventListener("storage", event => {
-    if (event.key === THEME_KEY) { theme = event.newValue; applyTheme(); }
-    if (event.key !== STORAGE_KEY || !event.newValue) return;
+  // Takes over the library when another tab has saved, so this tab's next save doesn't
+  // undo it. The browser's notice of that save can be late, or missing in a background
+  // tab, so this also runs whenever the tab is shown or focused, and it always reads
+  // what is stored now.
+  function syncLibrary() {
+    let text, saved;
+    try { text = localStorage.getItem(STORAGE_KEY); } catch { return; }
+    if (!text || text === savedText) return;
     const shown = songs.find(song => song.id === currentId), unedited = !isDirty();
-    let saved;
-    try { readLibrary(saved = JSON.parse(event.newValue)); } catch { return; }
-    librarySize = event.newValue.length;
+    try { readLibrary(saved = JSON.parse(text)); } catch { return; }
+    savedText = text;
     otherDraft = unsavedElsewhere(saved.draft) ? saved.draft : null;
     const song = songs.find(entry => entry.id === currentId);
     if (shown && !song) {
@@ -2211,7 +2215,12 @@ if (typeof document !== "undefined") {
     // Leave a view whose song or setlist no longer exists.
     const setGone = currentSet && !setlists.some(set => set.id === currentSet.id);
     if (setGone || (shown && !song && (viewMode === "reader" || viewMode === "edit"))) route();
+  }
+  window.addEventListener("storage", event => {
+    if (event.key === THEME_KEY) { theme = event.newValue; applyTheme(); }
+    if (event.key === STORAGE_KEY) syncLibrary();
   });
+  window.addEventListener("focus", syncLibrary);
   if ("ResizeObserver" in window) new ResizeObserver(scheduleRender).observe(view);
   // Re-measure once the bundled song font arrives, so widths match what is shown.
   if (document.fonts?.ready) document.fonts.ready.then(scheduleRender);

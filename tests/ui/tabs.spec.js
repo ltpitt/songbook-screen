@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { open, row, stored, storedTitles } from "./helpers.js";
+import { open, row, stored, storedTitles, STORAGE_KEY } from "./helpers.js";
 
 async function addSong(page, title, text) {
   await page.getByRole("button", { name: "Add song" }).click();
@@ -32,6 +32,8 @@ test("unsaved edits in one tab survive saves in another, and both end up stored"
   await other.getByLabel("Song text").fill("C  G\nmy unsaved edit");
 
   await addSong(page, "Gamma Song", "D  A\nthird song words");
+  // The other tab has heard about the new song, and still holds its own edit.
+  await expect(other.locator("#library-count")).toHaveText("3");
   await expect(other.getByLabel("Song text")).toHaveValue("C  G\nmy unsaved edit");
 
   await other.getByRole("button", { name: "Save changes" }).click();
@@ -101,4 +103,22 @@ test("a tab with nothing unsaved leaves another tab's draft for the next start",
   const later = await context.newPage();
   await later.goto("./#/add");
   await expect(later.getByLabel("Song title")).toHaveValue("Only draft");
+});
+
+test("a tab that missed the news of a save catches up when it is focused", async ({ page, context }) => {
+  await open(page);
+  const other = await context.newPage();
+  await other.goto("./");
+  await expect(row(other, "Alpha Song")).toBeVisible();
+
+  // Save a song behind the other tab's back: no storage event reaches the tab that writes.
+  await other.evaluate(key => {
+    const saved = JSON.parse(localStorage.getItem(key));
+    saved.songs.unshift({ id: "g", title: "Gamma Song", content: "D  A" });
+    localStorage.setItem(key, JSON.stringify(saved));
+  }, STORAGE_KEY);
+  await expect(row(other, "Gamma Song")).toHaveCount(0);
+
+  await other.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(row(other, "Gamma Song")).toBeVisible();
 });
