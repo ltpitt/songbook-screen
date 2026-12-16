@@ -178,3 +178,7 @@ body.in-setlist.view-reader:not(.is-fullscreen) main{padding-bottom:calc(204px +
 .song-detail-controls .button{padding:0 12px}
 .song-detail .muted:empty,#song-details-hint{margin-top:4px}.song-detail .muted:empty{margin:0}
 @media(max-width:840px){.web-notice{margin:0 0 18px;padding:14px}.web-notice-actions .button{flex:1;min-height:44px}}
+.choice-dialog{border:1px solid #dfe5dc;border-radius:12px;padding:24px;width:min(460px,calc(100vw - 32px));color:var(--ink);background:#fff;box-shadow:0 18px 50px #17262a40}
+.choice-dialog::backdrop{background:#17262a66}
+.choice-dialog p{margin-top:10px;font-size:14px;line-height:1.5}
+.choice-dialog .metro-check{margin-top:14px}

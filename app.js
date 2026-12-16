@@ -318,13 +318,33 @@ export async function loadBackupUrl(value, { signal, fetch: fetchFile = globalTh
   return parseBackup(text + decoder.decode());
 }
 
+// A backup song competes with a library song when exactly one has its title and the
+// text differs. Each library song is contested once; further versions are simply added.
+function rivals(library, backup) {
+  const found = new Map(), taken = new Set();
+  backup.songs.forEach((song, index) => {
+    const named = library.songs.filter(entry => entry.title === song.title);
+    if (named.length !== 1 || named[0].content === song.content || taken.has(named[0].id)) return;
+    taken.add(named[0].id);
+    found.set(index, named[0].id);
+  });
+  return found;
+}
+
+// The songs to ask about, by their position in the backup.
+export function backupConflicts(library, backup) {
+  return [...rivals(library, backup).keys()].map(index => ({ index, title: backup.songs[index].title }));
+}
+
 // Restoring only adds: songs already in the library (same title and text) are
 // reused, gaining any details they lack, and a setlist identical to an existing
-// one is skipped. The library passed in is left untouched.
-export function mergeBackup(library, backup, newId) {
-  const songs = [...library.songs], setlists = [...library.setlists];
-  let addedSongs = 0, skippedSongs = 0, filledSongs = 0, addedSets = 0;
-  const ids = backup.songs.map(song => {
+// one is skipped. For a song from backupConflicts, choices[index] may be "mine"
+// (keep the library's text) or "backup" (take the backup's); otherwise both are
+// kept. The library passed in is left untouched.
+export function mergeBackup(library, backup, newId, choices = {}) {
+  const songs = [...library.songs], setlists = [...library.setlists], contested = rivals(library, backup);
+  let addedSongs = 0, skippedSongs = 0, filledSongs = 0, replacedSongs = 0, addedSets = 0;
+  const ids = backup.songs.map((song, index) => {
     const at = songs.findIndex(entry => entry.title === song.title && entry.content === song.content);
     if (at >= 0) {
       const have = songSettings(songs[at]);
@@ -333,6 +353,13 @@ export function mergeBackup(library, backup, newId) {
       if (missing.length) { songs[at] = { ...songs[at], ...Object.fromEntries(missing) }; filledSongs++; }
       skippedSongs++;
       return songs[at].id;
+    }
+    const rival = songs.findIndex(entry => entry.id === contested.get(index));
+    if (rival >= 0 && choices[index] === "mine") { skippedSongs++; return songs[rival].id; }
+    if (rival >= 0 && choices[index] === "backup") {
+      songs[rival] = { ...songs[rival], content: song.content, ...songSettings(song) };
+      replacedSongs++;
+      return songs[rival].id;
     }
     const id = newId();
     songs.push({ id, title: song.title, content: song.content, ...songSettings(song) });
@@ -345,7 +372,7 @@ export function mergeBackup(library, backup, newId) {
     setlists.push({ id: newId(), name: set.name, songIds });
     addedSets++;
   }
-  return { songs, setlists, addedSongs, skippedSongs, filledSongs, addedSets };
+  return { songs, setlists, addedSongs, skippedSongs, filledSongs, replacedSongs, addedSets };
 }
 
 if (typeof document !== "undefined") {
@@ -1731,9 +1758,34 @@ if (typeof document !== "undefined") {
   function resetRestore() {
     restoreRequest?.abort();
     restoreRequest = null;
+    if ($("restore-conflict").open) $("restore-conflict").close();
     setRestoreBusy(false);
     setRestoreStatus("");
     restoreUrl.value = "";
+  }
+
+  // Asks what to do with each song whose text differs from the backup's.
+  // Resolves to the choices for mergeBackup, or null when the dialog is dismissed.
+  async function askConflicts(conflicts) {
+    const dialog = $("restore-conflict"), all = $("restore-conflict-all"), choices = {};
+    // Without <dialog> support both versions are kept, as before.
+    if (!dialog.showModal) return choices;
+    let forAll = "";
+    for (const [position, conflict] of conflicts.entries()) {
+      if (!forAll) {
+        const count = conflicts.length > 1 ? ` Song ${position + 1} of ${conflicts.length}.` : "";
+        $("restore-conflict-text").textContent = `“${conflict.title || "Untitled song"}” is already in your library with different text.${count}`;
+        all.checked = false;
+        all.closest("label").hidden = position === conflicts.length - 1;
+        dialog.returnValue = "";
+        dialog.showModal();
+        await new Promise(resolve => dialog.addEventListener("close", resolve, { once: true }));
+        if (!dialog.returnValue) return null;
+        if (all.checked) forAll = dialog.returnValue;
+      }
+      choices[conflict.index] = forAll || dialog.returnValue;
+    }
+    return choices;
   }
 
   async function restoreBackup(load, timeout = 0) {
@@ -1744,9 +1796,17 @@ if (typeof document !== "undefined") {
     setRestoreStatus("Reading backup…");
     try {
       const backup = await load(request.signal);
+      // The backup has arrived; answering the questions below is not on the clock.
+      clearTimeout(timer);
       if (restoreRequest !== request) return false;
+      const choices = await askConflicts(backupConflicts({ songs, setlists }, backup));
+      if (restoreRequest !== request) return false;
+      if (!choices) {
+        setRestoreStatus("Restore cancelled. Your library is unchanged.");
+        return false;
+      }
       const unedited = !isDirty();
-      const merged = mergeBackup({ songs, setlists }, backup, newId);
+      const merged = mergeBackup({ songs, setlists }, backup, newId, choices);
       const defaultFont = backup.settings.minFont || defaultMinFont;
       if (!persist({ library: merged.songs, savedSetlists: merged.setlists, defaultFont })) {
         setRestoreStatus("The browser couldn't save the restore. Your library is unchanged.", true);
@@ -1760,7 +1820,8 @@ if (typeof document !== "undefined") {
       else if (!isMinFont(open?.minFont)) minFont.value = defaultMinFont;
       renderLibrary(); scheduleRender();
       const known = merged.skippedSongs ? ` ${merged.skippedSongs} already in your library${merged.filledSongs ? `, ${merged.filledSongs} with missing details filled in` : ""}.` : "";
-      setRestoreStatus(`Restored ${plural(merged.addedSongs, "song")} and ${plural(merged.addedSets, "setlist")}.${known}`);
+      const replaced = merged.replacedSongs ? ` ${merged.replacedSongs} replaced with the backup’s version.` : "";
+      setRestoreStatus(`Restored ${plural(merged.addedSongs, "song")} and ${plural(merged.addedSets, "setlist")}.${known}${replaced}`);
       return true;
     } catch (error) {
       if (restoreRequest === request) {
@@ -1878,6 +1939,8 @@ if (typeof document !== "undefined") {
   document.addEventListener("keydown", event => {
     if (event.defaultPrevented || event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
     if (event.key === "Escape") {
+      // An open dialog closes itself on Escape; the view behind it stays put.
+      if (document.querySelector("dialog[open]")) return;
       if (!$("metro-panel").hidden) { event.preventDefault(); closeMetronome(); $("metro-button").focus(); return; }
       // One Escape leaves full screen (even where the browser doesn't do it
       // natively); the next one leaves the reader.

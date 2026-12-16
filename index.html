@@ -75,7 +75,7 @@
         </div>
         <div class="backup-section">
           <h2>Restore</h2>
-          <p class="muted small">Adds songs and setlists from a backup without deleting what you already have.</p>
+          <p class="muted small">Adds songs and setlists from a backup. Nothing is deleted, and a song is only replaced if you say so.</p>
           <div class="editor-actions"><button id="restore-button" class="button secondary" type="button">Restore from file…</button></div>
           <input id="restore-input" type="file" accept=".json,application/json" hidden>
           <form id="restore-url-form" class="editor">
@@ -217,6 +217,18 @@
     </main>
     <footer class="site-footer"><span>SONGBOOK SCREEN</span><span>Made for playing, not for sharing.</span></footer>
   </div>
+  <dialog id="restore-conflict" class="choice-dialog" aria-labelledby="restore-conflict-title">
+    <form method="dialog">
+      <h2 id="restore-conflict-title">This song is different in the backup</h2>
+      <p id="restore-conflict-text"></p>
+      <label class="metro-check"><input id="restore-conflict-all" type="checkbox"><span>Do the same for the remaining songs</span></label>
+      <div class="editor-actions">
+        <button class="button primary" value="mine">Keep mine</button>
+        <button class="button secondary" value="backup">Use the backup’s</button>
+        <button class="button secondary" value="both">Keep both</button>
+      </div>
+    </form>
+  </dialog>
   <div id="message" class="message" role="status" aria-live="polite"></div>
   <script type="module" src="app.js"></script>
 </body>

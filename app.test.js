@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chooseLayout, splitColumns, scrollPosition, parseSongFile, wrapSong, wrapChordPair, wrapLine, expandTabs, isTabLine, buildBackup, parseBackup, loadBackupUrl, mergeBackup, clickInterval, clickAccent, tapTempo, byName, parseSongLength, setlistLengthSummary, songMeta, resolveEditRoute, decodeRouteId } from "./app.js";
+import { chooseLayout, splitColumns, scrollPosition, parseSongFile, wrapSong, wrapChordPair, wrapLine, expandTabs, isTabLine, buildBackup, parseBackup, loadBackupUrl, mergeBackup, clickInterval, clickAccent, tapTempo, byName, parseSongLength, setlistLengthSummary, songMeta, resolveEditRoute, decodeRouteId, backupConflicts } from "./app.js";
 
 test("fitting chooses the largest readable size and keeps columns in reading order", () => {
   const lines = ["A", "", "  B", "C", "D", "E"];
@@ -205,6 +205,36 @@ test("restore fills in details a song lacks and never replaces the ones it has",
   ]);
   assert.deepEqual([merged.addedSongs, merged.skippedSongs, merged.filledSongs], [0, 3, 1]);
   assert.deepEqual(library.songs[0], { id: "a", title: "One", content: "1", genre: "Folk" });
+});
+
+test("restore asks once about a song whose text differs and follows the answer", () => {
+  const library = { songs: [
+    { id: "a", title: "One", content: "mine", bpm: 90, genre: "Folk" },
+    { id: "b", title: "Twin", content: "x" },
+    { id: "c", title: "Twin", content: "y" },
+  ], setlists: [] };
+  const backup = parseBackup(JSON.stringify({ format: "songbook-screen/backup/v1", songs: [
+    { title: "One", content: "theirs", bpm: 120 },
+    { title: "One", content: "a third version" },
+    { title: "Twin", content: "z" },
+  ], setlists: [{ name: "Gig", songs: [0, 2] }] }));
+  // Two library songs share the title "Twin", so there is no single song to ask about.
+  assert.deepEqual(backupConflicts(library, backup), [{ index: 0, title: "One" }]);
+
+  const ids = () => { let n = 0; return () => `new${n++}`; };
+  const both = mergeBackup(library, backup, ids());
+  assert.deepEqual(both.songs.map(song => song.content), ["mine", "x", "y", "theirs", "a third version", "z"]);
+  assert.deepEqual(both.setlists[0].songIds, ["new0", "new2"]);
+
+  const mine = mergeBackup(library, backup, ids(), { 0: "mine" });
+  assert.deepEqual(mine.songs.map(song => song.content), ["mine", "x", "y", "a third version", "z"]);
+  assert.deepEqual(mine.setlists[0].songIds, ["a", "new1"]);
+
+  const theirs = mergeBackup(library, backup, ids(), { 0: "backup" });
+  assert.deepEqual(theirs.songs[0], { id: "a", title: "One", content: "theirs", bpm: 120, genre: "Folk" });
+  assert.deepEqual([theirs.addedSongs, theirs.replacedSongs], [2, 1]);
+  assert.deepEqual(theirs.setlists[0].songIds, ["a", "new1"]);
+  assert.equal(library.songs[0].content, "mine");
 });
 
 test("restore rejects setlists that point outside the backup", () => {
