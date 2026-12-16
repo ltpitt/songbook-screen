@@ -164,7 +164,7 @@ test("restore rejects invalid files and import redirects backups to Restore", ()
   // out-of-range settings and durations are dropped, songs still restore
   assert.deepEqual(parseBackup('{"format":"songbook-screen/backup/v1","songs":[{"title":"x","content":"y","duration":"fast"}],"settings":{"minFont":"99","speed":"45"}}'),
     { songs: [{ title: "x", content: "y" }], setlists: [], settings: {} });
-  assert.throws(() => parseSongFile("b.json", '{"format":"songbook-screen/backup/v1","songs":[]}'), /Restore backup/);
+  assert.throws(() => parseSongFile("b.json", '{"format":"songbook-screen/backup/v1","songs":[]}'), /Restore it from Settings/);
 });
 
 test("setlists survive a backup and restore without duplicating anything", () => {

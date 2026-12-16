@@ -36,8 +36,8 @@ Storage is specific to the device, browser and site, and can be evicted by the
 OS or lost when application/browser data is cleared. Private browsing may
 not retain it. The public site does not share the library of your localhost
 server, and an iOS home-screen app may have separate storage from Safari.
-Use **⋯ → Back up library…** and **Restore backup…** to transfer or protect
-your songs. There is no cloud sync or backend; imported documents are not
+Open **Settings** (☰) and use **Download backup** and **Restore from file…** to
+transfer or protect your songs. There is no cloud sync or backend; imported documents are not
 uploaded or added to the service-worker cache.
 
 New deployments download a complete new cache before replacing the old

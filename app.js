@@ -134,7 +134,7 @@ export function parseSongFile(name, text) {
   let data;
   try { data = JSON.parse(text); } catch { throw new Error("This JSON file is not valid JSON."); }
   if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error('JSON must contain only "format", "title", and "content", with format "songbook-screen/v1" and text values.');
-  if (data.format === BACKUP_FORMAT) throw new Error('This is a full library backup. Use "Restore backup" on the library screen instead.');
+  if (data.format === BACKUP_FORMAT) throw new Error("This is a full library backup. Restore it from Settings instead.");
   if (Object.keys(data).sort().join(",") !== "content,format,title" ||
       data.format !== FORMAT || typeof data.title !== "string" || typeof data.content !== "string") {
     throw new Error('JSON must contain only "format", "title", and "content", with format "songbook-screen/v1" and text values.');
