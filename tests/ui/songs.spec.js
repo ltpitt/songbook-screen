@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { pdfSource, text } from "../pdf-fixture.js";
 import { library, open, row, stored, storedTitles } from "./helpers.js";
 
 test("a new song is saved, opens in the reader and survives a reload", async ({ page }) => {
@@ -78,4 +79,12 @@ test("a deleted setlist comes back with Undo", async ({ page }) => {
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(row(page, "Gig")).toBeVisible();
   expect((await stored(page)).setlists).toEqual([{ id: "s", name: "Gig", songIds: ["a", "b"] }]);
+});
+
+test("a PDF is imported as text, with its chords over their words", async ({ page }) => {
+  await open(page, "#/add");
+  const pdf = pdfSource([[text(72, 700, "C"), text(144, 700, "G"), text(72, 680, "hello"), text(144, 680, "world")].join("\n")]);
+  await page.setInputFiles("#file-input", { name: "Gamma Song.pdf", mimeType: "application/pdf", buffer: Buffer.from(pdf) });
+  await expect(page.getByLabel("Song title")).toHaveValue("Gamma Song");
+  await expect(page.getByLabel("Song text")).toHaveValue(/^C {5,}G\nhello {2,}world$/);
 });

@@ -56,7 +56,7 @@ test("Pages bundle serves every precached asset under the project subdirectory",
   let pending;
   events.install({ waitUntil: promise => { pending = promise; } });
   await pending;
-  assert.ok(urls.some(url => url.endsWith("/build/pdf.worker.mjs")));
+  assert.ok(urls.some(url => url.endsWith("/legacy/build/pdf.worker.min.mjs")));
   const deployedCmaps = (await readdir(new URL("node_modules/pdfjs-dist/cmaps/", output))).filter(name => name.endsWith(".bcmap"));
   for (const name of deployedCmaps) assert.ok(urls.includes(scope + "node_modules/pdfjs-dist/cmaps/" + name), name);
   const deployedFonts = (await readdir(new URL("node_modules/pdfjs-dist/standard_fonts/", output))).filter(name => /\.(pfb|ttf)$/.test(name));

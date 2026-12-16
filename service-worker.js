@@ -1,9 +1,9 @@
 // Bump this version whenever deploying a changed shell or service worker.
-const CACHE_VERSION = 'v69';
+const CACHE_VERSION = 'v70';
 const SCOPE = new URL(self.registration.scope);
 const CACHE_PREFIX = `songbook-shell:${encodeURIComponent(SCOPE.href)}:`;
 const CACHE_NAME = `${CACHE_PREFIX}${CACHE_VERSION}`;
-// Asset names are pinned to pdfjs-dist 4.10.38; update them with the dependency.
+// Asset names are pinned to pdfjs-dist 6.5.438; update them with the dependency.
 const PDF_FOXIT_FONTS = `
   FoxitDingbats FoxitFixed FoxitFixedBold FoxitFixedBoldItalic FoxitFixedItalic FoxitSerif
   FoxitSerifBold FoxitSerifBoldItalic FoxitSerifItalic FoxitSymbol
@@ -47,8 +47,8 @@ const SHELL_PATHS = [
   'app.js',
   'pdf-import.js',
   'fonts/JetBrainsMono-Regular.woff2',
-  'node_modules/pdfjs-dist/build/pdf.mjs',
-  'node_modules/pdfjs-dist/build/pdf.worker.mjs',
+  'node_modules/pdfjs-dist/legacy/build/pdf.min.mjs',
+  'node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs',
   ...PDF_FOXIT_FONTS.map((name) => `node_modules/pdfjs-dist/standard_fonts/${name}.pfb`),
   ...PDF_LIBERATION_FONTS.map((name) => `node_modules/pdfjs-dist/standard_fonts/${name}.ttf`),
   ...PDF_CMAPS.map((name) => `node_modules/pdfjs-dist/cmaps/${name}.bcmap`),

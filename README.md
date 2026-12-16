@@ -100,7 +100,7 @@ cancelled; GitHub may replace an older pending run with a newer pending run.
 
 ## Run locally
 
-You need Node.js 20 or newer.
+You need Node.js 22.13 or newer.
 
 ```sh
 make install   # once: npm ci
@@ -350,7 +350,7 @@ cache version from the complete bundle contents, preventing forgotten version
 bumps from leaving deployed clients on a stale shell.
 
 `npm run build` (or `make build`) creates the static Pages bundle in `dist/`
-using Node.js 20 or newer, after `npm ci`. Do not commit that generated directory.
+using Node.js 22.13 or newer, after `npm ci`. Do not commit that generated directory.
 The tests also build a temporary bundle and verify every precached asset under
 `/songbook-screen/`, offline cache routing, cache cleanup and release metadata.
 For browser validation, serve the bundle under that same subdirectory on

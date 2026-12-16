@@ -4,18 +4,18 @@
   "license": "MIT",
   "type": "module",
   "engines": {
-    "node": ">=20"
+    "node": ">=22.13.0"
   },
   "scripts": {
     "start": "node server.mjs",
     "build": "node build-pages.mjs",
-    "pretest": "node -e \"if(parseInt(process.versions.node)<20){console.error('Songbook Screen needs Node.js 20 or newer; this is '+process.version);process.exit(1)}\"",
+    "pretest": "node -e \"const [a,b]=process.versions.node.split('.').map(Number);if(a<22||a===22&&b<13){console.error('Songbook Screen needs Node.js 22.13 or newer; this is '+process.version);process.exit(1)}\"",
     "test": "node --test app.test.js tests/*.test.js",
     "test:ui": "playwright test",
     "test:pdf": "node --test tests/pdf-import.test.js"
   },
   "dependencies": {
-    "pdfjs-dist": "4.10.38"
+    "pdfjs-dist": "6.5.438"
   },
   "devDependencies": {
     "@playwright/test": "1.66.0"

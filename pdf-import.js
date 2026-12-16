@@ -1,7 +1,7 @@
-import { getDocument, GlobalWorkerOptions, Util } from "./node_modules/pdfjs-dist/build/pdf.mjs";
+import { getDocument, GlobalWorkerOptions, Util } from "./node_modules/pdfjs-dist/legacy/build/pdf.min.mjs";
 
 GlobalWorkerOptions.workerSrc = new URL(
-  "./node_modules/pdfjs-dist/build/pdf.worker.mjs",
+  "./node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs",
   import.meta.url,
 ).href;
 
