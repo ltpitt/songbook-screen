@@ -383,6 +383,17 @@ if (typeof document !== "undefined") {
     persist();
   }
 
+  // Keeps the screen on while a song is open. Browsers drop the lock when the page is hidden.
+  let wakeLock = null;
+  function updateWakeLock() {
+    const wanted = viewMode === "reader" && !document.hidden;
+    if (wanted && !wakeLock) wakeLock = navigator.wakeLock?.request("screen").catch(() => null);
+    else if (!wanted && wakeLock) {
+      wakeLock.then(lock => lock?.release()).catch(() => {});
+      wakeLock = null;
+    }
+  }
+
   function setView(mode) {
     if (viewMode === "add" && mode !== "add") cancelAcquisition();
     const leavingSettings = viewMode === "settings" && mode !== "settings";
@@ -419,6 +430,7 @@ if (typeof document !== "undefined") {
       : mode === "set" ? `${setlists.find(set => set.id === currentSet?.id)?.name || "Untitled setlist"} – Songbook Screen` : "Songbook Screen";
     if (mode === "settings") $("settings-heading").focus();
     else if (leavingSettings && mode === "home") $("settings-button").focus();
+    updateWakeLock();
     scheduleRender();
   }
 
@@ -1865,7 +1877,10 @@ if (typeof document !== "undefined") {
     if (event.code === "Space") { event.preventDefault(); toggleScroll(); }
     else if (event.key.toLowerCase() === "r") { event.preventDefault(); resetScroll(); }
   });
-  document.addEventListener("visibilitychange", () => { if (document.hidden) { pause(); stopMetronome(); } });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) { pause(); stopMetronome(); }
+    updateWakeLock();
+  });
   window.addEventListener("resize", scheduleRender);
   window.addEventListener("hashchange", route);
   // Another tab saved. Take over its library so this tab's next save doesn't undo it.
