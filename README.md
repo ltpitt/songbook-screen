@@ -41,7 +41,9 @@ transfer or protect your songs. There is no cloud sync or backend; imported docu
 uploaded or added to the service-worker cache.
 
 New deployments download a complete new cache before replacing the old
-shell. An open app reloads when the update takes over; locally saved data is
+shell. An open app then reloads to run the update, but not while a song or the
+editor is open: it waits until you are back in the library, a setlist or
+Settings. Locally saved data is
 not cleared. Updates require a connection; while offline the last cached
 version keeps working.
 

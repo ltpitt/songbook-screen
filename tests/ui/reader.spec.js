@@ -34,3 +34,28 @@ test("a setlist plays without full screen and the arrow keys change songs", asyn
   await expect(page.locator("#setlist-position")).toHaveText("2 / 2 · Last song");
   await expect(page.locator("#song-display")).toContainText("second song words");
 });
+
+test("an update waits until the song is closed before it reloads the page", async ({ page }) => {
+  // A reload discards the page, so a failed evaluation also means "not the same load".
+  const update = () => page.evaluate(() => {
+    window.sameLoad = true;
+    navigator.serviceWorker.dispatchEvent(new Event("controllerchange"));
+  }).catch(() => {});
+  const sameLoad = () => page.evaluate(() => window.sameLoad === true).catch(() => false);
+  await open(page, "#/song/a");
+  await page.waitForFunction(() => navigator.serviceWorker.controller);
+
+  await update();
+  await page.waitForTimeout(300);
+  expect(await sameLoad()).toBe(true);
+  await expect(page.locator("#song-display")).toContainText("first song words");
+
+  await page.getByRole("button", { name: "Back to library" }).click();
+  await expect.poll(sameLoad).toBe(false);
+  await expect(page).toHaveURL(/#\/$/);
+
+  // In the library nothing is interrupted, so the update applies at once.
+  await page.waitForFunction(() => navigator.serviceWorker.controller);
+  await update();
+  await expect.poll(sameLoad).toBe(false);
+});

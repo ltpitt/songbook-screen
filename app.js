@@ -394,6 +394,12 @@ if (typeof document !== "undefined") {
     }
   }
 
+  // An update reloads the page to run the new version, but never in the middle of a song or an edit.
+  let updateWaiting = false;
+  function applyUpdate() {
+    if (updateWaiting && ["home", "set", "settings"].includes(viewMode)) location.reload();
+  }
+
   function setView(mode) {
     if (viewMode === "add" && mode !== "add") cancelAcquisition();
     const leavingSettings = viewMode === "settings" && mode !== "settings";
@@ -431,6 +437,7 @@ if (typeof document !== "undefined") {
     if (mode === "settings") $("settings-heading").focus();
     else if (leavingSettings && mode === "home") $("settings-button").focus();
     updateWakeLock();
+    applyUpdate();
     scheduleRender();
   }
 
@@ -1917,11 +1924,11 @@ if (typeof document !== "undefined") {
       notify("Offline support could not be enabled. Your song remains available on this page.", true);
     };
     status.textContent = "Preparing offline access…";
-    // When an updated service worker takes over, reload once so the page
-    // runs the new version instead of mixing old scripts with a new server.
+    // When an updated service worker takes over, reload so the page runs the
+    // new version instead of mixing old scripts with a new server.
     let hadController = Boolean(navigator.serviceWorker.controller);
     navigator.serviceWorker.addEventListener("controllerchange", () => {
-      if (hadController) location.reload();
+      if (hadController) { updateWaiting = true; applyUpdate(); }
       hadController = true;
     });
     navigator.serviceWorker.register("service-worker.js").then(registration => {
