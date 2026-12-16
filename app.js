@@ -420,20 +420,25 @@ if (typeof document !== "undefined") {
     scheduleRender();
   }
 
+  // Shows a library song in the editor and reader.
+  function showSong(song) {
+    currentId = song.id; title.value = song.title; content.value = song.content;
+    minFont.value = isMinFont(song.minFont) ? song.minFont : defaultMinFont;
+    resetDetails(song);
+    duration = Number(song.duration) >= 30 && Number(song.duration) <= 1200 ? Number(song.duration) : 180;
+    bpm = isBpm(song.bpm) ? Number(song.bpm) : null;
+    meter = isMeter(song.meter) ? song.meter : "4/4";
+    updateTempoControls(true);
+  }
+
   // Loads a library song into the reader; false if the user keeps unsaved text instead.
   function loadSong(song) {
     if (song.id === currentId && !isDirty()) return true;
     if (!mayReplace()) return false;
     pause();
     downloadedDraft = null;
-    currentId = song.id; title.value = song.title; content.value = song.content;
-    minFont.value = isMinFont(song.minFont) ? song.minFont : defaultMinFont;
-    resetDetails(song);
-    duration = Number(song.duration) >= 30 && Number(song.duration) <= 1200 ? Number(song.duration) : 180;
     stopMetronome();
-    bpm = isBpm(song.bpm) ? Number(song.bpm) : null;
-    meter = isMeter(song.meter) ? song.meter : "4/4";
-    updateTempoControls(true);
+    showSong(song);
     persist(); renderLibrary(); resetScroll();
     return true;
   }
@@ -531,15 +536,24 @@ if (typeof document !== "undefined") {
     }
   }
 
+  // The saved data every open tab shares. The draft is not part of it: each tab keeps its own.
+  function readLibrary(saved) {
+    if (Array.isArray(saved.songs)) songs = saved.songs.filter(song =>
+      song && typeof song.id === "string" && typeof song.title === "string" && typeof song.content === "string");
+    if (Array.isArray(saved.setlists)) setlists = saved.setlists
+      .filter(set => set && typeof set.id === "string" && typeof set.name === "string" && Array.isArray(set.songIds))
+      .map(set => ({ id: set.id, name: set.name, songIds: set.songIds.filter(id => songs.some(song => song.id === id)) }));
+    countIn = saved.countIn === true;
+    linkMetronome = saved.linkMetronome === true;
+    if (Number(saved.minFont) >= 12 && Number(saved.minFont) <= 28) defaultMinFont = String(saved.minFont);
+    if (Number(saved.backedUp) > 0) backedUp = Number(saved.backedUp);
+  }
+
   function restore() {
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
       if (!saved || typeof saved !== "object") return;
-      if (Array.isArray(saved.songs)) songs = saved.songs.filter(song =>
-        song && typeof song.id === "string" && typeof song.title === "string" && typeof song.content === "string");
-      if (Array.isArray(saved.setlists)) setlists = saved.setlists
-        .filter(set => set && typeof set.id === "string" && typeof set.name === "string" && Array.isArray(set.songIds))
-        .map(set => ({ id: set.id, name: set.name, songIds: set.songIds.filter(id => songs.some(song => song.id === id)) }));
+      readLibrary(saved);
       if (saved.draft && typeof saved.draft.title === "string" && typeof saved.draft.content === "string") {
         title.value = saved.draft.title;
         content.value = saved.draft.content;
@@ -554,12 +568,8 @@ if (typeof document !== "undefined") {
         if (isBpm(tempo.bpm)) bpm = Number(tempo.bpm);
         if (isMeter(tempo.meter)) meter = tempo.meter;
       }
-      countIn = saved.countIn === true;
-      linkMetronome = saved.linkMetronome === true;
-      if (Number(saved.minFont) >= 12 && Number(saved.minFont) <= 28) defaultMinFont = String(saved.minFont);
       const currentSong = songs.find(song => song.id === currentId);
       minFont.value = isMinFont(currentSong?.minFont) ? currentSong.minFont : defaultMinFont;
-      if (Number(saved.backedUp) > 0) backedUp = Number(saved.backedUp);
     } catch {
       notify("Your saved data could not be read. New changes may not be retained.", true);
     }
@@ -734,10 +744,13 @@ if (typeof document !== "undefined") {
       remove.addEventListener("click", () => {
         const inSets = setlists.filter(set => set.songIds.includes(song.id)).length;
         if (!confirm(`Remove "${song.title || "Untitled song"}" from your library?${inSets ? ` It will also be taken out of ${plural(inSets, "setlist")}.` : ""}`)) return;
+        const open = currentId === song.id, edited = open && isDirty();
         songs = songs.filter(entry => entry.id !== song.id);
         for (const set of setlists) set.songIds = set.songIds.filter(id => id !== song.id);
-        if (currentId === song.id) currentId = null;
-        if (persist()) notify("Removed from your library. The open text is unchanged.");
+        // The editor still holds this song. Only unsaved edits are worth keeping as a draft.
+        if (edited) currentId = null;
+        else if (open) setDraft({ title: "", content: "" });
+        if (persist()) notify(edited ? "Removed from your library. Your unsaved edits are kept as a draft under Add song." : "Removed from your library.");
         renderLibrary();
       });
       item.append(load, remove); list.append(item);
@@ -1003,13 +1016,18 @@ if (typeof document !== "undefined") {
     }
   }
 
-  function openDraft(song) {
-    if (!mayReplace()) return false;
+  // Replaces the open song with a new unsaved one, without asking.
+  function setDraft(song) {
     downloadedDraft = null;
     currentId = null; title.value = song.title; content.value = song.content; duration = 180; bpm = null; meter = "4/4";
     minFont.value = defaultMinFont;
     resetDetails();
     stopMetronome(); updateTempoControls(true);
+  }
+
+  function openDraft(song) {
+    if (!mayReplace()) return false;
+    setDraft(song);
     const saved = persist();
     renderLibrary(); resetScroll(); scheduleRender();
     if (saved && song.warning) notify(song.warning, true);
