@@ -7,9 +7,15 @@ const LINE_HEIGHT = 1.35;
 
 const CHORD = /^[A-G](?:#|b|♯|♭)?(?:(?:maj|min|dim|aug|sus|add|m)|\d|[#b+()-])*(?:\/[A-G](?:#|b|♯|♭)?)?$/i;
 
+// The words of a line. A bar line is a word of its own even where it touches a chord,
+// as in "|Em7" and "A|Em7"; repeat dots stay with their bar line, as in "|:" and ":|".
+const WORD = /:?\|+:?|(?:[^\s|:]|:(?!\|))+/g;
+// A dash against a bar line is guitar tab, as in "E|-----|", whatever the string is called.
+const TAB_DASH = /\|[-–~]|[-–~]\|/;
+
 export function isChordLine(line) {
-  const tokens = line.trim().split(/\s+/);
-  return tokens.length > 0 && tokens.every(token => CHORD.test(token));
+  const tokens = line.match(WORD) ?? [];
+  return !TAB_DASH.test(line) && tokens.some(token => CHORD.test(token)) && tokens.every(token => CHORD.test(token) || CHORD_FILLER.test(token));
 }
 
 export function isTabLine(line) {
@@ -75,7 +81,7 @@ const FLAT_NAMES = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", 
 // and the chords songs borrow in it are mostly flat ones, such as Bb.
 const FLAT_KEYS = [0, 5, 10, 3, 8, 1];
 // Marks that may stand among the chords of a chord line: bar lines, repeats, "N.C.".
-const CHORD_FILLER = /^(?:\|+|\|:|:\||%|[-–~]+|\*+|N\.?C\.?|\(?x\d+\)?|\(?\d+x\)?)$/i;
+const CHORD_FILLER = /^(?::?\|+:?|%|\.?\/\.?|[-–~]+|\*+|N\.?C\.?|\(?x\d+\)?|\(?\d+x\)?)$/i;
 const isChordName = token => /^[A-G]/.test(token) && CHORD.test(token);
 const isTranspose = value => Number.isInteger(value) && Math.abs(value) <= 11;
 const pitch = (letter, accidental) => NOTES[letter] + (accidental === "" ? 0 : "#♯".includes(accidental) ? 1 : -1);
@@ -88,10 +94,11 @@ export function transposeChord(chord, steps, flats = false) {
 
 // Splits a line made only of chords (and the marks above) into what comes before the
 // first chord and the chords themselves; null for any other line. A short label such
-// as "Intro:" or "Verse 2:" may come first.
+// as "Intro:" or "Verse 2:" may come first; after "Tuning:" the letters are strings.
 function chordLine(line) {
-  const expanded = expandTabs(line), tokens = [...expanded.matchAll(/\S+/g)];
+  const expanded = expandTabs(line), tokens = [...expanded.matchAll(WORD)];
   const label = tokens.slice(0, 3).findIndex(([token]) => token.endsWith(":") && !CHORD_FILLER.test(token)) + 1;
+  if (TAB_DASH.test(expanded) || /^tuning:$/i.test(tokens[label - 1]?.[0])) return null;
   const chords = tokens.slice(label);
   if (!chords.some(([token]) => isChordName(token))) return null;
   if (!chords.every(([token]) => isChordName(token) || CHORD_FILLER.test(token))) return null;
@@ -102,19 +109,21 @@ function chordLine(line) {
 export function chordsInLine(line) {
   const count = chordLine(line)?.chords.length;
   if (!count) return [];
-  return [...line.matchAll(/\S+/g)].slice(-count).filter(([token]) => isChordName(token)).map(match => ({ name: match[0], index: match.index }));
+  return [...line.matchAll(WORD)].slice(-count).filter(([token]) => isChordName(token)).map(match => ({ name: match[0], index: match.index }));
 }
 
 // Transposes a line of chords and leaves every other line alone. Each chord keeps its
 // column, so it stays over its syllable; a longer name only pushes the next chord along
-// when the two would touch.
+// when the two would touch. A bar line and a chord that touched still touch.
 export function transposeLine(line, steps, flats = false) {
   const parsed = chordLine(line);
   if (!parsed) return line;
   let out = parsed.lead;
   parsed.chords.forEach((token, position) => {
     const text = CHORD_FILLER.test(token[0]) ? token[0] : transposeChord(token[0], steps, flats);
-    out = out.padEnd(position ? Math.max(token.index, out.length + 1) : token.index) + text;
+    const previous = parsed.chords[position - 1];
+    const gap = previous && token.index > previous.index + previous[0].length ? 1 : 0;
+    out = out.padEnd(Math.max(token.index, out.length + gap)) + text;
   });
   return out;
 }

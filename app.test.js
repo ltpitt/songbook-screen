@@ -131,6 +131,8 @@ test("wrapSong wraps pairs and plain lines but leaves guitar tab untouched", () 
   assert.ok(isTabLine(tab));
   // chords that fit in the first segment leave no empty rows behind
   assert.deepEqual(wrapSong(["C", "aaaa bbbb cccc"], 5), ["C", "aaaa", "bbbb", "cccc"]);
+  // bar lines touching the chords do not stop the pair wrapping together
+  assert.deepEqual(wrapSong(["|C       |D   |Em", "hello my dear one"], 10), ["|C", "hello my", "|D   |Em", "dear one"]);
 });
 
 test("short songs pass through wrapSong unchanged apart from tab expansion", () => {
@@ -359,7 +361,12 @@ test("transposed chords stay over their words and only chord lines change", () =
   // A label may lead the line; a sentence that merely ends in chords may not.
   assert.equal(transposeLine("Intro:  C  G  Am", 2), "Intro:  D  A  Bm");
   assert.equal(transposeLine("Verse 2: |: C G :|", 2), "Verse 2: |: D A :|");
-  for (const line of ["Today is gonna be the day", "A day in the life", "e|--3--2--|", "[Verse 1]", "x2", "", "am  em", "Then she said to me: A"]) {
+  // Bar lines may touch the chords, and what touched still touches.
+  assert.equal(transposeLine("A Asus4  A|Em7    |A", 2), "B Bsus4  B|F#m7   |B");
+  assert.equal(transposeLine("|G     A   |D   |./.  |", 2), "|A     B   |E   |./.  |");
+  // An empty tab string, a tuning and a bar that ends in words are not chords.
+  const plain = ["E|----------------|", "Tuning: E A D G B E", "|G    A    |D   | fade out on D"];
+  for (const line of ["Today is gonna be the day", "A day in the life", "e|--3--2--|", "[Verse 1]", "x2", "", "am  em", "Then she said to me: A", ...plain]) {
     assert.equal(transposeLine(line, 3), line);
   }
 });
@@ -373,5 +380,7 @@ test("a song's transposition travels in backups, and zero is not stored", () => 
 test("the chords of a line are found where they are written, past labels, marks and tabs", () => {
   assert.deepEqual(chordsInLine("Intro: C  | G/B  N.C. Am"), [{ name: "C", index: 7 }, { name: "G/B", index: 12 }, { name: "Am", index: 22 }]);
   assert.deepEqual(chordsInLine("\tC\tG"), [{ name: "C", index: 1 }, { name: "G", index: 3 }]);
+  assert.deepEqual(chordsInLine("|Em7  |A Asus4  A|Em7"),
+    [{ name: "Em7", index: 1 }, { name: "A", index: 7 }, { name: "Asus4", index: 9 }, { name: "A", index: 16 }, { name: "Em7", index: 18 }]);
   assert.deepEqual(chordsInLine("A song about C and G"), []);
 });
