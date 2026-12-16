@@ -60,7 +60,8 @@ One-time repository setup:
    Pages → Run workflow** on `main`. No custom domain or backend is needed.
 
 Every push to `main`, including a merged pull request, runs tests, builds the
-static site and deploys it. Failed tests or
+static site and deploys it. Pull requests run the same tests before merging,
+without deploying. Failed tests or
 builds prevent deployment. The build copies only public runtime assets and
 licenses, including the pinned PDF.js dependency, into `dist/`; the Node server,
 tests and repository files are not published. All runtime URLs remain relative
