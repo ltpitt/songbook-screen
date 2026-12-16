@@ -10,9 +10,13 @@
     "start": "node server.mjs",
     "build": "node build-pages.mjs",
     "test": "node --test app.test.js tests/*.test.js",
+    "test:ui": "playwright test",
     "test:pdf": "node --test tests/pdf-import.test.js"
   },
   "dependencies": {
     "pdfjs-dist": "4.10.38"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0"
   }
 }

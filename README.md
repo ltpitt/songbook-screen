@@ -304,7 +304,15 @@ JSON imports use this format:
 
 ```sh
 npm test
+npm run test:ui
 ```
+
+`npm test` covers the song layout, backups, the server, the service worker and
+the Pages build. `npm run test:ui` opens the app in Google Chrome, which must be
+installed, and plays through a handful of flows with
+[Playwright](https://playwright.dev): adding, editing and deleting songs, two
+tabs, setlists and the reader. It starts its own server on port 8765 and uses
+its own empty library, not yours.
 
 When changing shell files, increment `CACHE_VERSION` in `service-worker.js`.
 The PDF.js asset list there is pinned to the dependency version and must be
