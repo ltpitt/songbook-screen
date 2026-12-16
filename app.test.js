@@ -183,6 +183,30 @@ test("setlists survive a backup and restore without duplicating anything", () =>
   assert.deepEqual([again.addedSongs, again.skippedSongs, again.addedSets], [0, 2, 0]);
 });
 
+test("restore fills in details a song lacks and never replaces the ones it has", () => {
+  const mine = [
+    { id: "a", title: "One", content: "1", genre: "Folk" },
+    { id: "b", title: "Two", content: "2", bpm: 90 },
+    { id: "c", title: "Three", content: "3", bpm: 100, lengthSeconds: 200, genre: "Pop", duration: 120, minFont: 18 },
+  ];
+  const library = { songs: mine, setlists: [] };
+  const backup = parseBackup(JSON.stringify({ format: "songbook-screen/backup/v1", songs: [
+    { title: "One", content: "1", genre: "Rock", bpm: 120, meter: "3/4", lengthSeconds: 258, duration: 240, minFont: 20 },
+    { title: "Two", content: "2", bpm: 140, meter: "6/8" },
+    { title: "Three", content: "3", bpm: 60, lengthSeconds: 99, genre: "Jazz", duration: 300, minFont: 12 },
+  ] }));
+  const merged = mergeBackup(library, backup, () => "new");
+
+  assert.deepEqual(merged.songs, [
+    { id: "a", title: "One", content: "1", genre: "Folk", duration: 240, minFont: 20, bpm: 120, meter: "3/4", lengthSeconds: 258 },
+    // It already has a tempo, so its 4/4 is a choice, not a gap.
+    { id: "b", title: "Two", content: "2", bpm: 90 },
+    mine[2],
+  ]);
+  assert.deepEqual([merged.addedSongs, merged.skippedSongs, merged.filledSongs], [0, 3, 1]);
+  assert.deepEqual(library.songs[0], { id: "a", title: "One", content: "1", genre: "Folk" });
+});
+
 test("restore rejects setlists that point outside the backup", () => {
   const song = '{"title":"x","content":"y"}';
   for (const setlists of ['{}', '[{"name":1,"songs":[]}]', '[{"name":"a","songs":[1]}]', '[{"name":"a","songs":["0"]}]']) {

@@ -319,13 +319,21 @@ export async function loadBackupUrl(value, { signal, fetch: fetchFile = globalTh
 }
 
 // Restoring only adds: songs already in the library (same title and text) are
-// reused, and a setlist identical to an existing one is skipped.
+// reused, gaining any details they lack, and a setlist identical to an existing
+// one is skipped. The library passed in is left untouched.
 export function mergeBackup(library, backup, newId) {
   const songs = [...library.songs], setlists = [...library.setlists];
-  let addedSongs = 0, skippedSongs = 0, addedSets = 0;
+  let addedSongs = 0, skippedSongs = 0, filledSongs = 0, addedSets = 0;
   const ids = backup.songs.map(song => {
-    const existing = songs.find(entry => entry.title === song.title && entry.content === song.content);
-    if (existing) { skippedSongs++; return existing.id; }
+    const at = songs.findIndex(entry => entry.title === song.title && entry.content === song.content);
+    if (at >= 0) {
+      const have = songSettings(songs[at]);
+      // A song without its own time signature plays in 4/4, so that only comes along with a tempo.
+      const missing = Object.entries(songSettings(song)).filter(([key]) => !(key in have) && !(key === "meter" && "bpm" in have));
+      if (missing.length) { songs[at] = { ...songs[at], ...Object.fromEntries(missing) }; filledSongs++; }
+      skippedSongs++;
+      return songs[at].id;
+    }
     const id = newId();
     songs.push({ id, title: song.title, content: song.content, ...songSettings(song) });
     addedSongs++;
@@ -337,7 +345,7 @@ export function mergeBackup(library, backup, newId) {
     setlists.push({ id: newId(), name: set.name, songIds });
     addedSets++;
   }
-  return { songs, setlists, addedSongs, skippedSongs, addedSets };
+  return { songs, setlists, addedSongs, skippedSongs, filledSongs, addedSets };
 }
 
 if (typeof document !== "undefined") {
@@ -1737,6 +1745,7 @@ if (typeof document !== "undefined") {
     try {
       const backup = await load(request.signal);
       if (restoreRequest !== request) return false;
+      const unedited = !isDirty();
       const merged = mergeBackup({ songs, setlists }, backup, newId);
       const defaultFont = backup.settings.minFont || defaultMinFont;
       if (!persist({ library: merged.songs, savedSetlists: merged.setlists, defaultFont })) {
@@ -1745,9 +1754,13 @@ if (typeof document !== "undefined") {
       }
       songs = merged.songs; setlists = merged.setlists;
       defaultMinFont = defaultFont;
-      if (!isMinFont(songs.find(entry => entry.id === currentId)?.minFont)) minFont.value = defaultMinFont;
+      // The open song may have gained details; show them unless it has unsaved edits.
+      const open = songs.find(entry => entry.id === currentId);
+      if (open && unedited) showSong(open);
+      else if (!isMinFont(open?.minFont)) minFont.value = defaultMinFont;
       renderLibrary(); scheduleRender();
-      setRestoreStatus(`Restored ${plural(merged.addedSongs, "song")} and ${plural(merged.addedSets, "setlist")}.${merged.skippedSongs ? ` ${merged.skippedSongs} already in your library.` : ""}`);
+      const known = merged.skippedSongs ? ` ${merged.skippedSongs} already in your library${merged.filledSongs ? `, ${merged.filledSongs} with missing details filled in` : ""}.` : "";
+      setRestoreStatus(`Restored ${plural(merged.addedSongs, "song")} and ${plural(merged.addedSets, "setlist")}.${known}`);
       return true;
     } catch (error) {
       if (restoreRequest === request) {

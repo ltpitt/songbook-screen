@@ -289,7 +289,9 @@ is overdue.
   download the JSON and restore it from a file instead.
 
 Both options merge: they add songs and setlists, reuse songs you already have,
-skip exact duplicates, and never delete anything. The app does not upload
+skip exact duplicates, and never delete anything. A song you already have
+gains the length, genre, tempo, scroll time and text size it lacks from the
+backup; details it already has are kept. The app does not upload
 your library, save backup URLs, or cache imported backup files.
 
 JSON imports use this format:
