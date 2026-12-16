@@ -119,6 +119,7 @@
 .view-home #add-song,.view-home #new-setlist,.view-set #setlist-play{position:fixed;right:14px;bottom:calc(18px + env(safe-area-inset-bottom,0px));z-index:6;height:52px;padding:0 20px;box-shadow:0 12px 32px #17262a40}
 .view-home #library-search{position:fixed;left:14px;right:192px;width:auto;bottom:calc(18px + env(safe-area-inset-bottom,0px));z-index:5;height:52px;margin:0;box-shadow:0 12px 32px #17262a26;background:#fffffffa;backdrop-filter:blur(6px)}
 .view-home main,.view-set main{padding-bottom:88px}
+.view-home .message,.view-set .message{bottom:calc(82px + env(safe-area-inset-bottom,0px))}
 .library-tabs{display:flex;height:44px}.library-tabs a{flex:1;justify-content:center;border-radius:999px}
 .setlist-name input{font-size:23px}
 .setlist-songs .song-delete{padding:0 12px}
@@ -182,3 +183,6 @@ body.in-setlist.view-reader:not(.is-fullscreen) main{padding-bottom:calc(204px +
 .choice-dialog::backdrop{background:#17262a66}
 .choice-dialog p{margin-top:10px;font-size:14px;line-height:1.5}
 .choice-dialog .metro-check{margin-top:14px}
+.message-action{margin-left:12px;padding:4px 12px;border:1px solid #ffffff80;border-radius:999px;background:transparent;color:inherit;font:inherit;font-weight:700;cursor:pointer}
+.message-action:hover{background:#ffffff26}
+.message-action:focus-visible{outline:3px solid #a9cdb8;outline-offset:2px}

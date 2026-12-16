@@ -572,12 +572,18 @@ if (typeof document !== "undefined") {
     return "#/";
   }
 
-  function notify(text, error = false) {
+  // With `undo`, the message stays longer and offers an Undo button that calls it.
+  function notify(text, error = false, undo = null) {
     const message = $("message");
     message.textContent = text;
+    if (undo) {
+      const button = Object.assign(document.createElement("button"), { type: "button", className: "message-action", textContent: "Undo" });
+      button.addEventListener("click", undo);
+      message.append(button);
+    }
     message.classList.toggle("error", error);
     clearTimeout(messageTimer);
-    messageTimer = setTimeout(() => { message.textContent = ""; }, error ? 10000 : 4000);
+    messageTimer = setTimeout(() => { message.textContent = ""; }, error ? 10000 : undo ? 8000 : 4000);
   }
 
   function persist({ library = songs, savedSetlists = setlists, draftId = currentId, defaultFont = defaultMinFont } = {}) {
@@ -750,8 +756,17 @@ if (typeof document !== "undefined") {
 
   function deleteSetlist(set) {
     if (!confirm(`Delete the setlist "${set.name || "Untitled setlist"}"? Its songs stay in your library.`)) return false;
+    const at = setlists.indexOf(set);
     setlists = setlists.filter(entry => entry.id !== set.id);
-    if (persist()) notify("Setlist deleted. Its songs are still in your library.");
+    const undo = () => {
+      if (setlists.some(entry => entry.id === set.id)) return;
+      // Songs deleted in the meantime stay deleted.
+      const songIds = set.songIds.filter(id => songs.some(song => song.id === id));
+      setlists.splice(Math.min(at, setlists.length), 0, { ...set, songIds });
+      if (persist()) notify(`Restored the setlist "${set.name || "Untitled setlist"}".`);
+      renderLibrary();
+    };
+    if (persist()) notify("Setlist deleted. Its songs are still in your library.", false, undo);
     renderLibrary();
     return true;
   }
@@ -802,12 +817,24 @@ if (typeof document !== "undefined") {
         const inSets = setlists.filter(set => set.songIds.includes(song.id)).length;
         if (!confirm(`Remove "${song.title || "Untitled song"}" from your library?${inSets ? ` It will also be taken out of ${plural(inSets, "setlist")}.` : ""}`)) return;
         const open = currentId === song.id, edited = open && isDirty();
+        const at = songs.indexOf(song);
+        const places = setlists.map(set => ({ id: set.id, positions: set.songIds.flatMap((id, position) => id === song.id ? [position] : []) }));
         songs = songs.filter(entry => entry.id !== song.id);
         for (const set of setlists) set.songIds = set.songIds.filter(id => id !== song.id);
         // The editor still holds this song. Only unsaved edits are worth keeping as a draft.
         if (edited) currentId = null;
         else if (open) setDraft({ title: "", content: "" });
-        if (persist()) notify(edited ? "Removed from your library. Your unsaved edits are kept as a draft under Add song." : "Removed from your library.");
+        const undo = () => {
+          if (songs.some(entry => entry.id === song.id)) return;
+          songs.splice(Math.min(at, songs.length), 0, song);
+          for (const { id, positions } of places) {
+            const set = setlists.find(entry => entry.id === id);
+            for (const position of positions) set?.songIds.splice(Math.min(position, set.songIds.length), 0, song.id);
+          }
+          if (persist()) notify(`Restored "${song.title || "Untitled song"}".`);
+          renderLibrary();
+        };
+        if (persist()) notify(edited ? "Removed from your library. Your unsaved edits are kept as a draft under Add song." : "Removed from your library.", false, undo);
         renderLibrary();
       });
       item.append(load, remove); list.append(item);

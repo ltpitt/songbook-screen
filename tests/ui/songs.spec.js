@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { open, row, stored, storedTitles } from "./helpers.js";
+import { library, open, row, stored, storedTitles } from "./helpers.js";
 
 test("a new song is saved, opens in the reader and survives a reload", async ({ page }) => {
   await open(page);
@@ -52,4 +52,30 @@ test("a damaged address falls back to the library and the app still starts", asy
   await expect(row(page, "Alpha Song")).toBeVisible();
   await expect(page.locator("#offline-status")).toHaveText("Ready for offline use.");
   expect(errors).toEqual([]);
+});
+
+test("a deleted song comes back with Undo, in its place and in its setlists", async ({ page }) => {
+  const data = library();
+  data.setlists[0].songIds = ["a", "b", "a"];
+  await open(page, "", data);
+  await row(page, "Alpha Song").getByRole("button", { name: /^Delete/ }).click();
+  await expect(row(page, "Alpha Song")).toHaveCount(0);
+  expect((await stored(page)).setlists[0].songIds).toEqual(["b"]);
+
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(row(page, "Alpha Song")).toBeVisible();
+  const saved = await stored(page);
+  expect(saved.songs.map(song => song.id)).toEqual(["a", "b"]);
+  expect(saved.setlists[0].songIds).toEqual(["a", "b", "a"]);
+});
+
+test("a deleted setlist comes back with Undo", async ({ page }) => {
+  await open(page, "#/set/s");
+  await page.getByRole("button", { name: "Delete setlist" }).click();
+  await expect(page).toHaveURL(/#\/sets$/);
+  await expect(row(page, "Gig")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(row(page, "Gig")).toBeVisible();
+  expect((await stored(page)).setlists).toEqual([{ id: "s", name: "Gig", songIds: ["a", "b"] }]);
 });

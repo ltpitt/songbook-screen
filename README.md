@@ -257,7 +257,9 @@ picker. The same song can appear more than once. Choose **Add songs** again
 to hide the picker, use ↑ and ↓ to reorder songs, and × to remove them.
 A setlist only points at your library songs, so editing a song updates it
 everywhere, and deleting a song from the library also takes it out of its
-setlists.
+setlists. After you delete a song or a setlist, the message that confirms it
+has an **Undo** button for a few seconds; it puts a song back in its place and
+in its setlists.
 
 **Play setlist** opens the first song and requests full screen where the browser
 supports it. If full screen is unavailable, the reader still opens normally.
