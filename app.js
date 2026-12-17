@@ -580,7 +580,16 @@ if (typeof document !== "undefined") {
 
   // A downloaded update waits (updateReady) until no song or edit is open. Then it is told
   // to take over, and once it has (updateWaiting) the page reloads to run the new version.
+  // The service worker knows an app that does this by the "activate" message below.
   let updateReady = null, updateWaiting = false;
+  // The browser looks for a new version only when the page loads. An app that stays open
+  // looks again when it changes screen or is shown, at most once a minute.
+  let registered = null, lookedAt = Date.now();
+  function lookForUpdate() {
+    if (!registered || Date.now() - lookedAt < 60_000) return;
+    lookedAt = Date.now();
+    registered.update().catch(() => {});
+  }
   function applyUpdate() {
     if (!["home", "set", "settings"].includes(viewMode)) return;
     if (updateWaiting) location.reload();
@@ -626,6 +635,7 @@ if (typeof document !== "undefined") {
     else if (leavingSettings && mode === "home") $("settings-button").focus();
     updateWakeLock();
     applyUpdate();
+    lookForUpdate();
     scheduleRender();
   }
 
@@ -2228,7 +2238,7 @@ if (typeof document !== "undefined") {
     else if (event.key.toLowerCase() === "r") { event.preventDefault(); resetScroll(); }
   });
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) { pause(); stopMetronome(); stopTuner(); } else syncLibrary();
+    if (document.hidden) { pause(); stopMetronome(); stopTuner(); } else { syncLibrary(); lookForUpdate(); }
     updateWakeLock();
   });
   window.addEventListener("resize", scheduleRender);
@@ -2568,6 +2578,7 @@ if (typeof document !== "undefined") {
       hadController = true;
     });
     navigator.serviceWorker.register("service-worker.js").then(registration => {
+      registered = registration;
       const watch = worker => {
         if (!worker) return;
         const check = () => {

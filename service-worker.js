@@ -1,5 +1,5 @@
 // Bump this version whenever deploying a changed shell or service worker.
-const CACHE_VERSION = 'v77';
+const CACHE_VERSION = 'v78';
 const SCOPE = new URL(self.registration.scope);
 const CACHE_PREFIX = `songbook-shell:${encodeURIComponent(SCOPE.href)}:`;
 const CACHE_NAME = `${CACHE_PREFIX}${CACHE_VERSION}`;
@@ -74,8 +74,26 @@ self.addEventListener('install', (event) => {
     // A first install starts serving at once. An update waits here until an open app
     // says it is safe (see the message handler) or until every window has closed, so a
     // page never runs old scripts against the new cache.
+    if (await servesEarlyApp()) await self.skipWaiting();
   })());
 });
+
+// Apps from before updates waited never say it is safe: they expect an update to take
+// over as soon as it is installed, and then reload by themselves. Left waiting, it would
+// only reach them once every window had closed. They are known by their cached script,
+// which does not send the message.
+async function servesEarlyApp() {
+  try {
+    for (const name of await caches.keys()) {
+      if (!name.startsWith(CACHE_PREFIX) || name === CACHE_NAME) continue;
+      const script = await (await caches.open(name)).match(new URL('app.js', SCOPE).href);
+      if (script && !(await script.text()).includes('postMessage("activate")')) return true;
+    }
+  } catch {
+    // Without storage to look in, the update waits as usual.
+  }
+  return false;
+}
 
 self.addEventListener('message', (event) => {
   if (event.data === 'activate') self.skipWaiting();

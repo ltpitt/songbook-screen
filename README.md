@@ -44,9 +44,13 @@ uploaded or added to the service-worker cache.
 A new deployment downloads completely in the background and then waits. An
 open app switches to it and reloads only when you are in the library, a
 setlist or Settings, never while a song or the editor is open. Closing every
-window of the app also lets the update take over. Locally saved data is
-not cleared. Updates require a connection; while offline the last cached
-version keeps working.
+window of the app also lets the update take over. The browser looks for a new
+version when the page loads; an app that stays open looks again whenever it
+changes screen or comes back into view, at most once a minute. A copy from
+before updates worked this way cannot say when it is safe, so the update
+takes it over once downloaded, and that copy reloads by itself when no song
+is open. Locally saved data is not cleared. Updates require a connection;
+while offline the last cached version keeps working.
 
 ## GitHub Pages deployment and releases
 

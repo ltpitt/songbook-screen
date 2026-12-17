@@ -104,3 +104,32 @@ test("a downloaded update is told to take over only once the song is closed", as
   await page.getByRole("button", { name: "Back to library" }).click();
   await expect.poll(sent).toEqual(["activate"]);
 });
+
+test("an app left open looks for a new version when it changes screen or is shown again", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.looked = 0;
+    window.later = 0;
+    const now = Date.now;
+    Date.now = () => now() + window.later;
+    const registration = { installing: null, waiting: null, active: {}, addEventListener() {}, update: async () => { window.looked++; } };
+    navigator.serviceWorker.register = async () => registration;
+    Object.defineProperty(navigator.serviceWorker, "ready", { value: Promise.resolve(registration) });
+  });
+  const looked = () => page.evaluate(() => window.looked);
+  const minutesPass = minutes => page.evaluate(ms => { window.later += ms; }, minutes * 60_000);
+  await open(page, "#/song/a");
+  await offlineReady(page);
+  // The browser looked when the page loaded, so the app does not look again straight away.
+  await page.getByRole("button", { name: "Back to library" }).click();
+  expect(await looked()).toBe(0);
+
+  await minutesPass(5);
+  await page.locator("#library-list .song-load").first().click();
+  await expect.poll(looked).toBe(1);
+  await page.getByRole("button", { name: "Back to library" }).click();
+  expect(await looked()).toBe(1);
+
+  await minutesPass(5);
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect.poll(looked).toBe(2);
+});

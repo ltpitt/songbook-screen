@@ -121,19 +121,48 @@ test("failed precaching does not skip waiting; updates only delete this app's ol
   assert.deepEqual(deleted, [prefix + "old"]);
 });
 
-test("an update is cached in full, then waits for the app's go-ahead to take over", async () => {
+// Installs the worker as an update to an app whose cached script is `app`.
+async function update(app) {
   let skippedWaiting = false, pending;
+  const prefix = `songbook-shell:${encodeURIComponent(scope)}:`;
   const { events } = worker(undefined, {
     skipWaiting: async () => { skippedWaiting = true; },
-    caches: { open: async () => ({ addAll: async () => {} }) },
+    caches: {
+      keys: async () => [prefix + "earlier", "user-documents"],
+      open: async name => name === prefix + "earlier"
+        ? { match: async url => url === scope + "app.js" ? new Response(app) : undefined }
+        : { addAll: async () => {} },
+    },
   });
   events.install({ waitUntil: promise => { pending = promise; } });
   await pending;
-  assert.equal(skippedWaiting, false);
+  return { events, skipped: () => skippedWaiting };
+}
+
+test("an update is cached in full, then waits for the app's go-ahead to take over", async () => {
+  const { events, skipped } = await update(await readFile(new URL("app.js", output), "utf8"));
+  assert.equal(skipped(), false);
   events.message({ data: "something else" });
-  assert.equal(skippedWaiting, false);
+  assert.equal(skipped(), false);
   events.message({ data: "activate" });
-  assert.equal(skippedWaiting, true);
+  assert.equal(skipped(), true);
+});
+
+test("an update takes over at once from an app too old to give the go-ahead", async () => {
+  // Before updates waited, the app only reloaded once the new version had taken over.
+  const old = 'navigator.serviceWorker.addEventListener("controllerchange", () => { if (hadController) location.reload(); });';
+  assert.equal((await update(old)).skipped(), true);
+});
+
+test("a first install, or one that cannot read the earlier version, does not take over by itself", async () => {
+  for (const caches of [{ keys: async () => [], open: async () => ({ addAll: async () => {} }) },
+    { keys: async () => { throw new Error("Storage unavailable"); }, open: async () => ({ addAll: async () => {} }) }]) {
+    let skippedWaiting = false, pending;
+    const { events } = worker(undefined, { skipWaiting: async () => { skippedWaiting = true; }, caches });
+    events.install({ waitUntil: promise => { pending = promise; } });
+    await pending;
+    assert.equal(skippedWaiting, false);
+  }
 });
 
 test("builds are reproducible and release identity is included", async () => {
