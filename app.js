@@ -1,5 +1,7 @@
 import { CHORDS_URL, chordDiagram, fingerings, fretText } from "./chords.js";
 import { detectPitch, nearestString, noteAt, noteFrequency, songTuning } from "./tuner.js";
+import { DriveError, FILE_NAME, createLibraryFile, findLibraryFile, loadGoogle, readLibraryFile, requestToken, writeLibraryFile } from "./drive.js";
+import { joinLibraries, mergeLibraries, parseSyncFile, recordChanges, storedItems, syncFile } from "./sync.js";
 
 const FORMAT = "songbook-screen/v1";
 const BACKUP_FORMAT = "songbook-screen/backup/v1";
@@ -542,6 +544,16 @@ if (typeof document !== "undefined") {
   // draft survives closing the app; a tab with nothing unsaved leaves another tab's there.
   const DRAFT_KEY = "songbook-screen/draft", TAB_KEY = "songbook-screen/tab";
   let tabId = newId(), otherDraft = null;
+  // For sync: what each song and setlist was when last stored, and when removed ones were
+  // deleted. Each save stamps what it changed (see sync.js).
+  let storedEntries = new Map(), deletions = { songs: {}, setlists: {} };
+  // Sync with Google Drive, set up by the client ID in index.html. syncState is kept on the
+  // device once connected; the access token only for this tab, as it lasts about an hour.
+  const GOOGLE_CLIENT_ID = document.querySelector('meta[name="google-client-id"]')?.content.trim() ?? "";
+  const SYNC_KEY = "songbook-screen/sync", TOKEN_KEY = "songbook-screen/sync-token";
+  const readStored = (storage, key) => { try { return JSON.parse(storage.getItem(key)); } catch { return null; } };
+  let syncState = readStored(localStorage, SYNC_KEY), syncToken = readStored(sessionStorage, TOKEN_KEY);
+  let syncRun = null, syncAgain = false, syncTimer = 0, syncActivity = "", syncProblem = "", syncWaiting = false;
   try {
     tabId = sessionStorage.getItem(TAB_KEY) || tabId;
     sessionStorage.setItem(TAB_KEY, tabId);
@@ -644,6 +656,9 @@ if (typeof document !== "undefined") {
       : mode === "set" ? `${setlists.find(set => set.id === currentSet?.id)?.name || "Untitled setlist"} – Songbook Screen` : "Songbook Screen";
     if (mode === "settings") { updateSettingsStatus(); $("settings-heading").focus(); }
     else if (leavingSettings && mode === "home") $("settings-button").focus();
+    if (mode === "settings" && GOOGLE_CLIENT_ID) loadGoogle().catch(() => {});
+    showSyncStatus();
+    syncSoon();
     updateWakeLock();
     applyUpdate();
     lookForUpdate();
@@ -771,12 +786,17 @@ if (typeof document !== "undefined") {
     try {
       const draft = { tab: tabId, id: draftId, title: title.value, content: content.value, lengthText: lengthInput.value, genreText: genreInput.value, duration, transpose, bpm, meter };
       try { sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft)); } catch {}
+      const changes = { songs: library, setlists: savedSetlists, deleted: { songs: { ...deletions.songs }, setlists: { ...deletions.setlists } } };
+      const { stored, changed } = recordChanges(storedEntries, changes, Date.now());
       const text = JSON.stringify({
-        songs: library, setlists: savedSetlists, draft: otherDraft && !isDirty() ? otherDraft : draft,
+        songs: library, setlists: savedSetlists, deleted: changes.deleted, draft: otherDraft && !isDirty() ? otherDraft : draft,
         minFont: defaultFont, backedUp, countIn, linkMetronome
       });
       localStorage.setItem(STORAGE_KEY, text);
       savedText = text;
+      storedEntries = stored;
+      deletions = changes.deleted;
+      if (changed) scheduleSync();
       return true;
     } catch {
       notify("Could not save on this device. Storage may be full or unavailable; keep this page open to avoid losing your text.", true);
@@ -790,7 +810,11 @@ if (typeof document !== "undefined") {
       song && typeof song.id === "string" && typeof song.title === "string" && typeof song.content === "string");
     if (Array.isArray(saved.setlists)) setlists = saved.setlists
       .filter(set => set && typeof set.id === "string" && typeof set.name === "string" && Array.isArray(set.songIds))
-      .map(set => ({ id: set.id, name: set.name, songIds: set.songIds.filter(id => songs.some(song => song.id === id)) }));
+      .map(set => ({ id: set.id, name: set.name, songIds: set.songIds.filter(id => songs.some(song => song.id === id)),
+        ...(Number(set.updatedAt) > 0 ? { updatedAt: Number(set.updatedAt) } : {}) }));
+    const gone = kind => Object.fromEntries(Object.entries(saved.deleted?.[kind] ?? {}).filter(([, at]) => Number.isFinite(at)));
+    deletions = { songs: gone("songs"), setlists: gone("setlists") };
+    storedEntries = storedItems({ songs, setlists });
     countIn = saved.countIn === true;
     linkMetronome = saved.linkMetronome === true;
     if (Number(saved.minFont) >= 12 && Number(saved.minFont) <= 28) defaultMinFont = String(saved.minFont);
@@ -2325,7 +2349,7 @@ if (typeof document !== "undefined") {
     else if (event.key.toLowerCase() === "r") { event.preventDefault(); resetScroll(); }
   });
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) { pause(); stopMetronome(); stopTuner(); } else { syncLibrary(); lookForUpdate(); }
+    if (document.hidden) { pause(); stopMetronome(); stopTuner(); } else { syncLibrary(); lookForUpdate(); syncSoon(); }
     updateWakeLock();
   });
   window.addEventListener("resize", scheduleRender);
@@ -2672,7 +2696,7 @@ if (typeof document !== "undefined") {
     if (event.key === PAGE_BUTTONS_KEY) showPageButtons(event.newValue === "1");
     if (event.key === STORAGE_KEY) syncLibrary();
   });
-  window.addEventListener("focus", syncLibrary);
+  window.addEventListener("focus", () => { syncLibrary(); syncSoon(); });
   if ("ResizeObserver" in window) new ResizeObserver(scheduleRender).observe(view);
   // Re-measure once the bundled song font arrives, so widths match what is shown.
   if (document.fonts?.ready) document.fonts.ready.then(scheduleRender);
@@ -2681,7 +2705,149 @@ if (typeof document !== "undefined") {
     localStorage.removeItem(PROBE_KEY);
     capacity = Number(localStorage.getItem(CAPACITY_KEY)) || 0;
   } catch {}
-  restore(); updateTempoControls(); renderLibrary(); route();
+  // Sync. The library stays on the device and works offline; a sync merges it with the
+  // copy in Drive both ways. Changes sync a moment after they are saved, and the app also
+  // syncs when it opens or comes back into view. Google's access lasts about an hour, after
+  // which it needs a tap on Sync, as a browser may only open Google's window for a tap.
+  const tokenValid = () => Boolean(syncToken?.value) && syncToken.expiresAt > Date.now() + 60_000;
+  function keepSync() {
+    try {
+      if (syncState) localStorage.setItem(SYNC_KEY, JSON.stringify(syncState)); else localStorage.removeItem(SYNC_KEY);
+      if (syncToken) sessionStorage.setItem(TOKEN_KEY, JSON.stringify(syncToken)); else sessionStorage.removeItem(TOKEN_KEY);
+    } catch {}
+  }
+  // The library as stored on this device now, which may be newer than this tab's copy.
+  function storedLibrary() {
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem(STORAGE_KEY)) || {}; } catch {}
+    const library = parseSyncFile(JSON.stringify({ format: "songbook-screen/sync/v1", songs: saved.songs ?? [], setlists: saved.setlists ?? [], deleted: saved.deleted }));
+    return { saved, library };
+  }
+  function showSyncStatus() {
+    const connected = Boolean(GOOGLE_CLIENT_ID && syncState);
+    const at = syncState?.syncedAt && new Date(syncState.syncedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const status = !GOOGLE_CLIENT_ID ? "Sync is not set up in this copy of the app yet: it needs a Google client ID."
+      : syncActivity || (!syncState ? "Not connected. Your library is only on this device."
+      : syncProblem ? `Sync failed. ${syncProblem} Your songs are safe on this device.`
+      : syncWaiting ? "Google needs you to confirm again: press Sync now."
+      : at ? `Synced with Google Drive at ${at}.` : "Connected to Google Drive.");
+    $("sync-status").textContent = status;
+    $("sync-connect").hidden = connected;
+    $("sync-connect").disabled = !GOOGLE_CLIENT_ID || Boolean(syncActivity);
+    $("sync-now").hidden = $("sync-disconnect").hidden = !connected;
+    $("sync-now").disabled = Boolean(syncRun);
+    $("sync-button").hidden = !connected || !["home", "set"].includes(viewMode);
+    $("sync-button").title = status;
+    $("sync-button").classList.toggle("is-syncing", Boolean(syncRun));
+    $("sync-dot").hidden = !(syncWaiting || syncProblem);
+  }
+  async function syncNow() {
+    if (!GOOGLE_CLIENT_ID || !syncState) return;
+    if (syncRun) { syncAgain = true; return syncRun; }
+    if (!tokenValid()) { syncWaiting = true; showSyncStatus(); return; }
+    syncRun = (async () => {
+      syncWaiting = false;
+      syncProblem = "";
+      syncActivity = "Syncing…";
+      showSyncStatus();
+      try {
+        const token = syncToken.value, { library: local } = storedLibrary(), joining = !syncState.joined;
+        const id = await findLibraryFile(token);
+        const text = id && await readLibraryFile(token, id);
+        let merged = local;
+        if (!text) await createLibraryFile(token, syncFile(local));
+        else {
+          // A file that is not a library stops here, before anything is changed.
+          let remote;
+          try { remote = parseSyncFile(text); } catch {
+            throw new DriveError(`“${FILE_NAME}” in your Drive is not a library this app can read, so nothing was changed.`);
+          }
+          const base = joining ? joinLibraries(local, remote) : local;
+          merged = mergeLibraries(base, remote);
+          if (syncFile(merged) !== syncFile(remote)) await writeLibraryFile(token, id, syncFile(merged));
+          if (joining) {
+            // Songs and setlists that took Drive's ids are the same ones under a new name.
+            const renamed = new Map([...local.songs, ...local.setlists].map((item, index) => [item.id, [...base.songs, ...base.setlists][index].id]));
+            if (renamed.has(currentId)) currentId = renamed.get(currentId);
+            if (currentSet && renamed.has(currentSet.id)) currentSet = { ...currentSet, id: renamed.get(currentSet.id) };
+          }
+        }
+        // Whatever was saved here while Drive was answering is merged in as well.
+        const now = storedLibrary(), result = joining ? merged : mergeLibraries(now.library, merged);
+        if (syncFile(result) !== syncFile(now.library)) {
+          try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...now.saved, ...result })); } catch {
+            throw new DriveError("This device's storage is full, so the synced songs could not be kept here.");
+          }
+          // Taken in as another tab's save would be, keeping any unsaved edits.
+          syncLibrary();
+        }
+        syncState = { joined: true, syncedAt: Date.now() };
+      } catch (error) {
+        if (error.status === 401) { syncToken = null; syncWaiting = true; }
+        else syncProblem = error instanceof DriveError ? error.message : "Something went wrong while syncing.";
+      } finally {
+        keepSync();
+        syncRun = null;
+        syncActivity = "";
+        showSyncStatus();
+        if (syncAgain) { syncAgain = false; scheduleSync(); }
+      }
+    })();
+    return syncRun;
+  }
+  function scheduleSync() {
+    if (!GOOGLE_CLIENT_ID || !syncState) return;
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(() => void syncNow(), 1500);
+  }
+  // At most every half minute, as the app changes screen or comes back into view.
+  function syncSoon() {
+    if (syncState && !syncRun && Date.now() - (syncState.syncedAt || 0) > 30_000) void syncNow();
+  }
+  // A tap: Google's window may open, if its access has run out.
+  async function syncByTap(connecting = false) {
+    try {
+      if (!tokenValid()) {
+        syncActivity = "Waiting for Google…";
+        showSyncStatus();
+        await loadGoogle();
+        syncToken = await requestToken(GOOGLE_CLIENT_ID, { again: !connecting });
+        if (connecting) syncState = { joined: false, syncedAt: 0 };
+        keepSync();
+      }
+      syncActivity = "";
+      await syncNow();
+    } catch (error) {
+      syncActivity = "";
+      syncProblem = error.message;
+      showSyncStatus();
+    }
+  }
+  $("sync-connect").addEventListener("click", () => void syncByTap(true));
+  $("sync-now").addEventListener("click", () => void syncByTap());
+  $("sync-button").addEventListener("click", () => void syncByTap());
+  // Only this device forgets the connection. Removing the app's access for every device is
+  // done in the Google Account, under third-party access.
+  $("sync-disconnect").addEventListener("click", () => {
+    clearTimeout(syncTimer);
+    syncState = syncToken = null;
+    syncProblem = "";
+    syncWaiting = false;
+    keepSync();
+    showSyncStatus();
+  });
+
+  // Back online, a sync that failed for want of a connection tries again.
+  window.addEventListener("online", () => { if (syncProblem) void syncNow(); });
+
+  restore(); updateTempoControls(); renderLibrary();
+  // The first sync starts before the first screen, which would otherwise start one too.
+  if (syncState && GOOGLE_CLIENT_ID) {
+    loadGoogle().catch(() => {});
+    void syncNow();
+  }
+  route();
+  showSyncStatus();
   // The page names the version it belongs to, so this is always the one running, online or
   // not. The device remembers the last version it ran, to say when that has changed.
   const VERSION_KEY = "songbook-screen/version", version = document.documentElement.dataset.version || "";

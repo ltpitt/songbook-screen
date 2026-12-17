@@ -1,5 +1,5 @@
 // Bump this version whenever deploying a changed shell or service worker.
-const CACHE_VERSION = 'v80';
+const CACHE_VERSION = 'v81';
 const SCOPE = new URL(self.registration.scope);
 const CACHE_PREFIX = `songbook-shell:${encodeURIComponent(SCOPE.href)}:`;
 const CACHE_NAME = `${CACHE_PREFIX}${CACHE_VERSION}`;
@@ -47,6 +47,8 @@ const SHELL_PATHS = [
   'app.js',
   'chords.js',
   'tuner.js',
+  'sync.js',
+  'drive.js',
   'pdf-import.js',
   'fonts/JetBrainsMono-Regular.woff2',
   'node_modules/pdfjs-dist/legacy/build/pdf.min.mjs',

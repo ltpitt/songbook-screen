@@ -78,7 +78,11 @@ test("a deleted setlist comes back with Undo", async ({ page }) => {
 
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(row(page, "Gig")).toBeVisible();
-  expect((await stored(page)).setlists).toEqual([{ id: "s", name: "Gig", songIds: ["a", "b"] }]);
+  const [set] = (await stored(page)).setlists;
+  expect(set).toMatchObject({ id: "s", name: "Gig", songIds: ["a", "b"] });
+  // Coming back counts as a change, so it also undoes the deletion on synced devices.
+  expect(set.updatedAt).toBeGreaterThan(0);
+  expect((await stored(page)).deleted.setlists).toEqual({});
 });
 
 test("a PDF is imported as text, with its chords over their words", async ({ page }) => {

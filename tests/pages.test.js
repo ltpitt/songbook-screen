@@ -62,7 +62,7 @@ test("Pages bundle serves every precached asset under the project subdirectory",
   assert.ok(urls.includes(scope + CHORDS_URL));
   // Every script the app loads must be cached too, or it would not start offline.
   const scripts = [...(await readFile(new URL("app.js", output), "utf8")).matchAll(/(?:from|import\()\s*"\.\/([^"]+)"/g)].map(match => match[1]);
-  assert.deepEqual(scripts.sort(), ["chords.js", "pdf-import.js", "tuner.js"]);
+  assert.deepEqual(scripts.sort(), ["chords.js", "drive.js", "pdf-import.js", "sync.js", "tuner.js"]);
   for (const script of scripts) assert.ok(urls.includes(scope + script), script);
   const deployedCmaps = (await readdir(new URL("node_modules/pdfjs-dist/cmaps/", output))).filter(name => name.endsWith(".bcmap"));
   for (const name of deployedCmaps) assert.ok(urls.includes(scope + "node_modules/pdfjs-dist/cmaps/" + name), name);

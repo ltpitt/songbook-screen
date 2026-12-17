@@ -300,6 +300,65 @@ used offline.
    tempos are sometimes double or half the felt tempo, so each result has ½
    and ×2 buttons. If nothing is found, tap along or type the BPM instead.
 
+## Sync between devices
+
+**Settings → Sync → Connect Google Drive** keeps your songs and setlists the
+same on every device you connect with the same Google account: phones,
+tablets and computers, Android or iPhone. Each device keeps its whole library
+and works offline; a sync merges it with the copy in your Drive, both ways.
+
+- **What is kept where.** One file, "Songbook Screen library.json", in your
+  Drive. The app asks only for access to files it made itself, so it cannot
+  see anything else in your Drive. Settings, drafts and backups stay on each
+  device.
+- **When it syncs.** A moment after you change a song or setlist, when the app
+  opens or comes back into view, and when you press **Sync** in the top bar.
+- **Google's hour.** Without a server of its own, the app gets access from
+  Google for about an hour at a time, and renewing it needs a tap: a browser
+  only lets a page open Google's window when you press something. When access
+  has run out, changes wait and the **Sync** button shows a dot; press it.
+- **Changes on two devices.** The newest change to a song wins. If the same
+  song was changed on two devices before either synced, the older change is
+  replaced; Drive keeps earlier versions of the file for a while under
+  **Manage versions**. A song deleted on one device goes from the others,
+  unless it was changed there after it was deleted.
+- **The first sync on a device** takes in songs and setlists that are
+  identical to ones already in Drive, so libraries set up separately are not
+  doubled. Songs that differ in any way are both kept.
+- **Disconnect this device** stops syncing here and leaves your songs on the
+  device and in Drive. To remove the app's access for every device, use your
+  Google Account's third-party access page.
+
+Sync needs HTTPS or localhost, so it works on the public site and with
+`npm start`, but not on a phone that reaches your computer by its network
+address.
+
+### Setting up sync for your copy
+
+Sync needs a Google OAuth client ID, which only the owner of a deployment can
+create. It is not secret: it names the app to Google and only works from the
+addresses you list.
+
+1. In the [Google Cloud console](https://console.cloud.google.com/), create a
+   project, for example "Songbook Screen".
+2. Under **APIs & Services → Library**, enable the **Google Drive API**.
+3. Under **Google Auth Platform** (the OAuth consent screen), give the app a
+   name and support email, choose **External** as the audience, and under
+   **Data access** add the scope `https://www.googleapis.com/auth/drive.file`.
+   While the app is in **Testing**, add each Google account that may use it
+   under **Test users** (up to 100).
+4. Under **Clients**, create a client of type **Web application**. Under
+   **Authorized JavaScript origins** add `https://ltpitt.github.io` (your
+   Pages address, without the path) and `http://localhost:8000`. No redirect
+   addresses are needed.
+5. Copy the client ID, which ends in `.apps.googleusercontent.com`, into the
+   `google-client-id` line near the top of `index.html`, then commit and
+   deploy.
+
+To let anyone sign in, publish the app under **Audience**. `drive.file` is
+one of Google's non-sensitive scopes, so the full security review does not
+apply, though Google may ask to confirm the app's name and home page.
+
 ## Tune the guitar
 
 **Tuner** in the top bar opens from any screen.
@@ -403,11 +462,13 @@ npm run test:ui
 ```
 
 `npm test` covers the song layout, chord fingerings, the tuner's hearing,
-backups, the server, the service worker and the Pages build. `npm run test:ui` opens the app in Google Chrome, which must be
+how sync merges libraries, backups, the server, the service worker and the
+Pages build. `npm run test:ui` opens the app in Google Chrome, which must be
 installed, and plays through a handful of flows with
 [Playwright](https://playwright.dev): adding, editing and deleting songs, two
-tabs, setlists, the reader, chord diagrams and the tuner. It starts its own
-server on port 8765 and uses its own empty library, not yours.
+tabs, setlists, the reader, chord diagrams, the tuner and sync, with Google
+and Drive played by stand-ins. It starts its own server on port 8765 and
+uses its own empty library, not yours.
 
 The same tests run in the engines behind Safari and Firefox. Download those
 once with `npx playwright install webkit firefox`, then run

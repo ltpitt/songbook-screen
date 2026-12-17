@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#17262a">
   <meta name="description" content="A private, offline-ready song reader.">
+  <!-- The Google OAuth client ID that sync uses; see "Sync" in the README. Empty turns sync off. -->
+  <meta name="google-client-id" content="">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Songbook">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -22,6 +24,7 @@
       <a class="brand" href="#/" aria-label="Back to your library"><span class="brand-mark" aria-hidden="true">♫</span><div><strong>Songbook Screen</strong><span>YOUR MUSIC, IN VIEW</span></div></a>
       <div class="top-actions">
         <span class="private-note"><span aria-hidden="true">●</span> Stored on this device</span>
+        <button id="sync-button" class="button secondary sync-button" type="button" hidden aria-label="Sync with Google Drive"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M13.2 6.6A5.3 5.3 0 0 0 3.3 5M2.8 9.4a5.3 5.3 0 0 0 9.9 1.6M3.1 2.4V5.2h2.8M12.9 13.6v-2.8h-2.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="label">Sync</span><span id="sync-dot" class="backup-dot" hidden aria-hidden="true"></span></button>
         <button id="tuner-button" class="button secondary" type="button" aria-haspopup="dialog" aria-label="Tuner"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M5.2 1.8v5.4a2.8 2.8 0 0 0 5.6 0V1.8M8 10v4.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span class="label">Tuner</span></button>
         <button id="fullscreen-toggle" class="button secondary" type="button" hidden aria-label="Full screen"><span aria-hidden="true">⛶</span><span class="label">Full screen</span></button>
         <button id="edit-current" class="button secondary" type="button" hidden aria-label="Edit song"><span aria-hidden="true">✎</span><span class="label">Edit song</span></button>
@@ -71,6 +74,16 @@
 
       <section id="settings" class="workspace" aria-labelledby="settings-heading" hidden>
         <div class="workspace-heading"><h1 id="settings-heading" tabindex="-1">Settings</h1></div>
+        <div class="backup-section">
+          <h2>Sync</h2>
+          <p id="sync-status" class="muted small" role="status"></p>
+          <div class="editor-actions">
+            <button id="sync-connect" class="button primary" type="button">Connect Google Drive</button>
+            <button id="sync-now" class="button primary" type="button" hidden>Sync now</button>
+            <button id="sync-disconnect" class="button text-button" type="button" hidden>Disconnect this device</button>
+          </div>
+          <p class="muted small">Keeps your songs and setlists the same on every device you connect with the same Google account. They are kept in your Drive as “Songbook Screen library.json”; the app cannot see your other files. Everything still works offline and syncs when you are back online. Google asks you to confirm about once an hour: press Sync when it does.</p>
+        </div>
         <div class="backup-section">
           <h2>Backup</h2>
           <p id="backup-status" class="muted small">Last backed up: never</p>
