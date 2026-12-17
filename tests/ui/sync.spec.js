@@ -1,10 +1,10 @@
 import { expect, test } from "@playwright/test";
 import { library, open, stored } from "./helpers.js";
 
-// The app's page as served, given a Google client ID so that sync is on.
-const withClientId = async page => page.route(url => ["/", "/index.html"].includes(new URL(url).pathname), async route => {
+// The app's page as served, with the given Google client ID in place of the real one.
+const withClientId = async (page, clientId = "test-client.apps.googleusercontent.com") => page.route(url => ["/", "/index.html"].includes(new URL(url).pathname), async route => {
   const response = await route.fetch();
-  const html = (await response.text()).replace('name="google-client-id" content=""', 'name="google-client-id" content="test-client.apps.googleusercontent.com"');
+  const html = (await response.text()).replace(/name="google-client-id" content="[^"]*"/, `name="google-client-id" content="${clientId}"`);
   await route.fulfill({ response, body: html });
 });
 
@@ -126,6 +126,7 @@ test("a file in Drive that is not a library is left alone", async ({ browser }) 
 });
 
 test("without a Google client ID, Settings says sync is not set up", async ({ page }) => {
+  await withClientId(page, "");
   await open(page, "#/settings");
   await expect(page.locator("#sync-status")).toHaveText("Sync is not set up in this copy of the app yet: it needs a Google client ID.");
   await expect(page.getByRole("button", { name: "Connect Google Drive" })).toBeDisabled();
