@@ -78,23 +78,30 @@ export function splitSongTitle(query) {
 
 const nameKey = value => String(value ?? "").normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase();
 
-const close = (a, b) => Math.abs(a - b) <= 2;
+// "1979 - Remastered 2012" and "Daughter (Remastered)" are the same recording as "1979" and
+// "Daughter"; live versions, demos and mixes are not, as their tempo can differ.
+const sameRecording = /\s*(?:\s[-–]\s|[([])\s*(?:\d{4}\s+)?(?:remaster(?:ed)?|album version|single version|mono|stereo)(?:\s+(?:\d{4}|version))*\s*[)\]]?$/i;
+const recordingKey = value => {
+  let key = nameKey(value), shorter;
+  while ((shorter = key.replace(sameRecording, "")) !== key) key = shorter;
+  return key;
+};
 
-// A tempo is only filled in automatically when SongBPM and Deezer both have the
-// exact artist and title and agree, directly or as half/double time (87 vs 174).
-// Half/double agreement fills the slower value; the metronome's ×2 fixes it if needed.
-export function agreedBpm(results, artist, title) {
-  const tempoOf = source => {
+// A tempo is filled in automatically from the first source, in order, that lists the exact
+// artist and title with tempos within 2 BPM of each other. Sources are fallbacks for each
+// other: SongBPM's tempos are the more dependable, Deezer's are sometimes halved or doubled.
+// Guitar tab titles such as "Special K Acoustic" name an arrangement of the original song.
+const BPM_SOURCES = ["SongBPM", "Deezer"];
+export function suggestedBpm(results, artist, title) {
+  const wanted = recordingKey(title.replace(/\s*(?:\(acoustic\)|\bacoustic)$/i, "")) || recordingKey(title);
+  for (const source of BPM_SOURCES) {
     const tempos = results.filter(result => result.source === source &&
-      nameKey(result.artist) === nameKey(artist) && nameKey(result.title) === nameKey(title)).map(result => result.bpm);
-    if (!tempos.length || Math.max(...tempos) - Math.min(...tempos) > 2) return null;
-    return tempos.reduce((sum, value) => sum + value, 0) / tempos.length;
-  };
-  const songBpm = tempoOf("SongBPM"), deezer = tempoOf("Deezer");
-  if (songBpm === null || deezer === null) return null;
-  if (close(songBpm, deezer)) return Math.round((songBpm + deezer) / 2);
-  const [slow, fast] = songBpm < deezer ? [songBpm, deezer] : [deezer, songBpm];
-  return close(slow * 2, fast) ? Math.round(slow) : null;
+      nameKey(result.artist) === nameKey(artist) && recordingKey(result.title) === wanted).map(result => result.bpm);
+    if (!tempos.length) continue;
+    if (Math.max(...tempos) - Math.min(...tempos) > 2) return null;
+    return Math.round(tempos.reduce((sum, value) => sum + value, 0) / tempos.length);
+  }
+  return null;
 }
 
 const decodeEntities = text => text.replace(/&(amp|quot|#39|apos|lt|gt);/g, (_, name) =>
@@ -295,7 +302,7 @@ export function createSongbookServer({ root = fileURLToPath(new URL(".", import.
     const query = bpmQuery(raw);
     if (!query) return sendJson(res, 400, { error: "Give the song a title first." });
     const results = await findBpm(query), song = splitSongTitle(raw);
-    sendJson(res, 200, { query, results, suggested: song ? agreedBpm(results, song.artist, song.title) : null });
+    sendJson(res, 200, { query, results, suggested: song ? suggestedBpm(results, song.artist, song.title) : null });
   }
 
   async function songLength(req, res) {

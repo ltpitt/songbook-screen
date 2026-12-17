@@ -3,7 +3,7 @@ import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { agreedBpm, appVersion, bpmQuery, createSongbookServer, parseSongBpm, parseUgpdfLine } from "../server.mjs";
+import { suggestedBpm, appVersion, bpmQuery, createSongbookServer, parseSongBpm, parseUgpdfLine } from "../server.mjs";
 
 let directory, server, base, pdfServer, pdfBase;
 
@@ -188,21 +188,21 @@ test("length lookup tries all sources, excludes different recordings and tolerat
   assert.equal((await fetch(query)).status, 502);
 });
 
-test("a BPM is only suggested when SongBPM and Deezer agree, allowing half or double time", async t => {
-  const songBpm = bpm => ({ source: "SongBPM", artist: "Oasis", title: "Wonderwall", bpm });
-  const deezer = bpm => ({ source: "Deezer", artist: "oasis ", title: "Wonderwall", bpm });
-  const cover = { source: "Deezer", artist: "Cover band", title: "Wonderwall", bpm: 120 };
-  assert.equal(agreedBpm([songBpm(87), deezer(88), cover], "Oasis", "Wonderwall"), 88);
-  assert.equal(agreedBpm([songBpm(175), deezer(87)], "Oasis", "Wonderwall"), 87);
-  assert.equal(agreedBpm([songBpm(87), deezer(173)], "Oasis", "Wonderwall"), 87);
-  assert.equal(agreedBpm([songBpm(87), deezer(120)], "Oasis", "Wonderwall"), null);
-  assert.equal(agreedBpm([songBpm(87), cover], "Oasis", "Wonderwall"), null, "one source alone is not enough");
-  assert.equal(agreedBpm([songBpm(87), songBpm(88)], "Oasis", "Wonderwall"), null, "two rows from one source are not agreement");
-  assert.equal(agreedBpm([songBpm(87), deezer(87)], "Oasis", "Champagne Supernova"), null);
+test("a BPM comes from SongBPM, or from Deezer when SongBPM doesn't have the recording", async t => {
+  const songBpm = (bpm, title = "Wonderwall") => ({ source: "SongBPM", artist: "oasis ", title, bpm });
+  const deezer = (bpm, title = "Wonderwall") => ({ source: "Deezer", artist: "Oasis", title, bpm });
+  const cover = { source: "SongBPM", artist: "Cover band", title: "Wonderwall", bpm: 120 };
+  assert.equal(suggestedBpm([songBpm(87), songBpm(88, "Wonderwall - Remastered 2014"), cover, deezer(43)], "Oasis", "Wonderwall"), 88);
+  assert.equal(suggestedBpm([songBpm(170), deezer(85)], "Oasis", "Wonderwall"), 170, "SongBPM comes first");
+  assert.equal(suggestedBpm([cover, deezer(97, "Wonderwall (Remastered)")], "Oasis", "Wonderwall"), 97, "Deezer fills in");
+  assert.equal(suggestedBpm([songBpm(159, "Special K")], "Oasis", "Special K Acoustic"), 159, "a tab's acoustic arrangement is the song");
+  assert.equal(suggestedBpm([songBpm(104, "Wonderwall (Live)"), deezer(150, "Wonderwall - Demo")], "Oasis", "Wonderwall"), null);
+  assert.equal(suggestedBpm([songBpm(87), songBpm(120), deezer(87)], "Oasis", "Wonderwall"), null, "SongBPM disagrees with itself");
 
-  let deezerBpm = 0;
+  let deezerBpm = 0, songBpmDown = false;
   const lookup = createSongbookServer({ fetch: async url => {
     if (url.startsWith("https://songbpm.com")) {
+      if (songBpmDown) return new Response(null, { status: 503 });
       return new Response('<a href="/@oasis/wonderwall"><p>Oasis</p><p>Wonderwall</p><span>BPM</span> <span>175</span></a>');
     }
     if (url.includes("/search?")) return Response.json({ data: [{ id: 1 }] });
@@ -212,9 +212,11 @@ test("a BPM is only suggested when SongBPM and Deezer agree, allowing half or do
   t.after(() => lookup.close());
   const url = `http://127.0.0.1:${lookup.address().port}/api/bpm?q=`;
   const suggested = async query => (await (await fetch(url + encodeURIComponent(query))).json()).suggested;
-  assert.equal(await suggested("Oasis – Wonderwall (ver 3)"), null, "Deezer has no tempo");
+  assert.equal(await suggested("Oasis – Wonderwall (ver 3)"), 175, "Deezer having no tempo doesn't matter");
   deezerBpm = 87.4;
-  assert.equal(await suggested("Oasis – Wonderwall (ver 3)"), 87);
+  assert.equal(await suggested("Oasis – Wonderwall (ver 3)"), 175);
+  songBpmDown = true;
+  assert.equal(await suggested("Oasis – Wonderwall (ver 3)"), 87, "SongBPM down");
   assert.equal(await suggested("Wonderwall"), null);
 });
 

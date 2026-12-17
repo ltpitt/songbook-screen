@@ -183,12 +183,12 @@ online, using the artist and song title (never the song text):
 - **Length**: Deezer, SongBPM and MusicBrainz must agree within 5 seconds.
 - **Genre**: the artist's most-voted genre on MusicBrainz, or else the album
   genre on Deezer. It describes the artist, so it can be broad.
-- **BPM**: SongBPM and Deezer must both list the exact artist and title and
-  agree within 2 BPM, or one must be half or double the other (87 and 174
-  count as agreeing; the slower value is used). If either source has no tempo,
-  or they disagree, the field stays blank; pick a tempo under **Find BPM
-  online** in the metronome. If the click feels twice as fast or slow, use ½ or
-  ×2 there.
+- **BPM**: SongBPM's tempo for the exact artist and title, or Deezer's if
+  SongBPM doesn't list the song or can't be reached. A remastered or album
+  version counts as the same song; live versions, demos and mixes don't. A tab
+  titled "Song Acoustic" uses the original song's tempo. If neither source has
+  it, the field stays blank; pick a tempo under **Find BPM online** in the
+  metronome. If the click feels twice as fast or slow, use ½ or ×2 there.
 
 Details that can't be found stay blank and one message lists them; you can
 still save the song. Values you already have or type while the lookup runs are
