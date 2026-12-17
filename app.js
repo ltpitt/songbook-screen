@@ -1111,6 +1111,73 @@ if (typeof document !== "undefined") {
     $("setlist-prev").disabled = index <= 0;
     $("setlist-next").disabled = index >= set.songIds.length - 1;
     $("setlist-position").textContent = `${index + 1} / ${set.songIds.length}${next ? ` · Next: ${next.title || "Untitled song"}` : " · Last song"}`;
+    updatePageButtons();
+  }
+
+  // Page turning, by the page buttons or by Page Down and Page Up. A page is the screen
+  // less two lines, so the last lines read stay in view. Past either end of a song in a
+  // setlist the page turns to the next or previous song.
+  function pageStep() {
+    const line = parseFloat(getComputedStyle(display.querySelector("pre") ?? display).lineHeight) || 24;
+    return Math.max(view.clientHeight / 2, view.clientHeight - 2 * line);
+  }
+  function pageState() {
+    const set = setlists.find(entry => entry.id === currentSet?.id), index = currentSet?.index ?? 0;
+    return {
+      atStart: view.scrollTop <= 1, atEnd: view.scrollTop >= view.scrollHeight - view.clientHeight - 1,
+      previous: Boolean(set) && index > 0, next: Boolean(set) && index < set.songIds.length - 1,
+    };
+  }
+  // The page slides rather than jumps, so the eye can follow. The browser's own smooth
+  // scrolling stops whenever the song is laid out again, as when the top bar hides, so
+  // the slide is drawn here. A second press during a slide carries on from its end.
+  let slide = null;
+  // The slide under way, unless something else has scrolled the song since its last step.
+  const sliding = () => slide && Math.abs(view.scrollTop - slide.at) <= 2 ? slide : null;
+  function slideTo(target) {
+    cancelAnimationFrame(slide?.frame);
+    // Scrolling sets the position every frame, so it jumps, as it does for reduced motion.
+    if (playing || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      slide = null;
+      view.scrollTop = scrollValue = target;
+      return;
+    }
+    const from = view.scrollTop, start = performance.now();
+    const step = now => {
+      // Anything else that scrolls the song, a hand or a jump to the end, takes over.
+      if (!sliding()) { slide = null; return; }
+      const progress = Math.min(1, (now - start) / 280);
+      view.scrollTop = from + (target - from) * (1 - (1 - progress) ** 3);
+      slide.at = view.scrollTop;
+      if (progress < 1) slide.frame = requestAnimationFrame(step);
+      else slide = null;
+    };
+    slide = { target, at: from, frame: requestAnimationFrame(step) };
+  }
+  function turnPage(direction) {
+    const { atStart, atEnd } = pageState(), from = sliding()?.target ?? view.scrollTop;
+    const max = view.scrollHeight - view.clientHeight;
+    if (direction > 0 ? atEnd && from >= max - 1 : atStart && from <= 1) { slide = null; stepSetlist(direction); return; }
+    slideTo(Math.min(max, Math.max(0, from + direction * pageStep())));
+  }
+  function updatePageButtons() {
+    if ($("page-buttons").hidden || viewMode !== "reader") return;
+    const { atStart, atEnd, previous, next } = pageState();
+    $("page-back").disabled = atStart && !previous;
+    $("page-forward").disabled = atEnd && !next;
+    $("page-back").setAttribute("aria-label", atStart && previous ? "Previous song" : "Previous page");
+    $("page-forward").setAttribute("aria-label", atEnd && next ? "Next song" : "Next page");
+  }
+  // The buttons sit in the bottom corner of the song, above the controls wherever those
+  // lie over it, as on phones and in full screen.
+  function placePageButtons() {
+    if ($("page-buttons").hidden || viewMode !== "reader") return;
+    const frame = document.querySelector(".reading-frame").getBoundingClientRect();
+    const floor = Math.min(frame.bottom, document.querySelector(".transport").getBoundingClientRect().top);
+    const style = $("page-buttons").style;
+    style.setProperty("--page-bottom", `${Math.max(8, innerHeight - floor + 12)}px`);
+    style.setProperty("--page-right", `${Math.max(8, innerWidth - frame.right + 12)}px`);
+    style.setProperty("--page-left", `${Math.max(8, frame.left + 12)}px`);
   }
 
   function stepSetlist(delta) {
@@ -1224,6 +1291,8 @@ if (typeof document !== "undefined") {
     else if (wasPlaying || (countingIn && !verticalScroll)) pauseScroll();
     if (countingIn) showCountIn();
     updateDurationControl(verticalScroll);
+    placePageButtons();
+    updatePageButtons();
   }
 
   function scheduleRender() {
@@ -2198,6 +2267,7 @@ if (typeof document !== "undefined") {
   let scrollAnchor = 0;
   view.addEventListener("scroll", () => {
     if (viewMode !== "reader") return;
+    updatePageButtons();
     const top = view.scrollTop;
     const nearEnd = top > view.scrollHeight - view.clientHeight - 80;
     const hidden = document.body.classList.contains("topbar-hidden");
@@ -2239,9 +2309,15 @@ if (typeof document !== "undefined") {
     if (event.target.closest("input, textarea, select, [contenteditable='true']")) return;
     // Page-turner pedals send arrows or Page Up/Down; they must work even
     // after a button (like Next) kept focus.
+    // Page Down and Page Up turn the page, then the song; ← → change songs at once.
+    if (viewMode === "reader" && (event.key === "PageDown" || event.key === "PageUp")) {
+      event.preventDefault();
+      turnPage(event.key === "PageDown" ? 1 : -1);
+      return;
+    }
     if (viewMode === "reader" && currentSet) {
-      if (event.key === "ArrowRight" || event.key === "PageDown") { event.preventDefault(); stepSetlist(1); return; }
-      if (event.key === "ArrowLeft" || event.key === "PageUp") { event.preventDefault(); stepSetlist(-1); return; }
+      if (event.key === "ArrowRight") { event.preventDefault(); stepSetlist(1); return; }
+      if (event.key === "ArrowLeft") { event.preventDefault(); stepSetlist(-1); return; }
     }
     if (event.key.toLowerCase() === "m" && viewMode === "reader") { event.preventDefault(); toggleMetronome(); return; }
     if (event.target.closest("button")) return;
@@ -2253,14 +2329,46 @@ if (typeof document !== "undefined") {
     updateWakeLock();
   });
   window.addEventListener("resize", scheduleRender);
+  // Page buttons, a Settings choice kept on this device.
+  const PAGE_BUTTONS_KEY = "songbook-screen/page-buttons";
+  function showPageButtons(shown) {
+    $("page-buttons").hidden = !shown;
+    $("page-buttons-setting").checked = shown;
+    scheduleRender();
+  }
+  try { showPageButtons(localStorage.getItem(PAGE_BUTTONS_KEY) === "1"); } catch {}
+  $("page-buttons-setting").addEventListener("change", () => {
+    const shown = $("page-buttons-setting").checked;
+    try {
+      if (shown) localStorage.setItem(PAGE_BUTTONS_KEY, "1"); else localStorage.removeItem(PAGE_BUTTONS_KEY);
+    } catch {}
+    showPageButtons(shown);
+  });
+  // Once the controls have faded in full screen, the first press only brings them back.
+  let pressWoke = false;
+  $("page-buttons").addEventListener("pointerdown", () => { pressWoke = document.body.classList.contains("controls-idle"); });
+  // The song keeps the focus, so Space still starts and pauses scrolling.
+  $("page-buttons").addEventListener("mousedown", event => event.preventDefault());
+  for (const [button, direction] of [[$("page-back"), -1], [$("page-forward"), 1]]) {
+    button.addEventListener("click", event => {
+      // A key press (detail 0) always turns the page.
+      const woke = pressWoke && event.detail > 0;
+      pressWoke = false;
+      if (!woke) turnPage(direction);
+    });
+  }
+
   // Chord diagrams. The fingerings are fetched the first time one is asked for. The
   // fingering chosen for a chord is remembered on this device, by the chord's name.
   const SHAPES_KEY = "songbook-screen/chord-shapes", LEFT_HANDED_KEY = "songbook-screen/left-handed";
   let chordDb = null, leftHanded = false;
   try { leftHanded = localStorage.getItem(LEFT_HANDED_KEY) === "1"; } catch {}
   $("left-handed").checked = leftHanded;
+  // Left-handed also moves the page buttons to the left, the strumming-hand side.
+  document.body.classList.toggle("left-handed", leftHanded);
   $("left-handed").addEventListener("change", () => {
     leftHanded = $("left-handed").checked;
+    document.body.classList.toggle("left-handed", leftHanded);
     try {
       if (leftHanded) localStorage.setItem(LEFT_HANDED_KEY, "1"); else localStorage.removeItem(LEFT_HANDED_KEY);
     } catch {}
@@ -2557,7 +2665,11 @@ if (typeof document !== "undefined") {
   }
   window.addEventListener("storage", event => {
     if (event.key === THEME_KEY) { theme = event.newValue; applyTheme(); }
-    if (event.key === LEFT_HANDED_KEY) $("left-handed").checked = leftHanded = event.newValue === "1";
+    if (event.key === LEFT_HANDED_KEY) {
+      $("left-handed").checked = leftHanded = event.newValue === "1";
+      document.body.classList.toggle("left-handed", leftHanded);
+    }
+    if (event.key === PAGE_BUTTONS_KEY) showPageButtons(event.newValue === "1");
     if (event.key === STORAGE_KEY) syncLibrary();
   });
   window.addEventListener("focus", syncLibrary);

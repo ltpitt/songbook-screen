@@ -98,6 +98,11 @@
           <p class="muted small">Device follows the light or dark setting of your phone or computer.</p>
         </div>
         <div class="backup-section">
+          <h2>Reading</h2>
+          <label class="metro-check"><input id="page-buttons-setting" type="checkbox"><span>Page buttons</span></label>
+          <p class="muted small">Shows ▲ and ▼ beside a song. Each moves one screen, keeping the last two lines in view, and goes on to the next or previous song in a setlist. Page Down and Page Up, which most pedals send, do the same.</p>
+        </div>
+        <div class="backup-section">
           <h2>Chord diagrams</h2>
           <label class="metro-check"><input id="left-handed" type="checkbox"><span>Left-handed</span></label>
           <p class="muted small">Mirrors the diagrams, so the lowest string is on the right.</p>
@@ -212,6 +217,10 @@
           <button id="metro-button" class="button secondary metro-button" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="metro-panel" aria-label="Metronome, 100 BPM"><span class="metro-dot" aria-hidden="true"></span><span id="metro-bpm">100</span><span class="label">BPM</span></button>
           <div class="speed-control"><label id="duration-label"><span class="label">Scroll the song in</span></label><div class="duration-stepper" role="group" aria-labelledby="duration-label"><button id="duration-down" class="button secondary" type="button" aria-label="Less time (faster)">−</button><output id="duration-value" aria-live="off">3:00</output><button id="duration-up" class="button secondary" type="button" aria-label="More time (slower)">+</button></div></div>
           <p class="keyboard-hint">Space to play / pause <span>·</span> R to reset <span>·</span> M metronome<span id="setlist-hint" hidden> <span>·</span> ← → songs</span></p>
+        </div>
+        <div id="page-buttons" class="page-buttons" role="group" aria-label="Turn the page" hidden>
+          <button id="page-back" class="button secondary" type="button" aria-label="Previous page"><svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M6 15l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          <button id="page-forward" class="button secondary" type="button" aria-label="Next page"><svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
         </div>
         <div id="metro-panel" class="metro-panel" role="dialog" aria-labelledby="metro-heading" hidden>
           <div class="metro-head"><strong id="metro-heading">Metronome</strong><div id="metro-beats" class="metro-beats" aria-hidden="true"></div></div>

@@ -241,3 +241,10 @@ body.in-setlist.view-reader:not(.is-fullscreen) main{padding-bottom:calc(204px +
 @media(max-width:480px){.view-reader .brand div{display:none}}
 .app-version{max-width:640px;margin:32px 0 0;padding-top:16px;border-top:1px solid var(--tone-93);font-size:11px;color:var(--tone-62)}
 .footer-version{letter-spacing:.04em}
+.page-buttons{display:none;position:fixed;z-index:5;right:var(--page-right,16px);bottom:var(--page-bottom,96px);flex-direction:column;gap:10px;transition:opacity .25s ease}
+.view-reader .page-buttons:not([hidden]){display:flex}
+.left-handed .page-buttons{right:auto;left:var(--page-left,16px)}
+.page-buttons .button{width:64px;height:64px;min-width:64px;padding:0;border-radius:50%;background:var(--tone-100-a80);backdrop-filter:blur(4px);box-shadow:0 6px 18px var(--tone-13-a13)}
+.page-buttons .button:disabled{opacity:.3}
+.is-fullscreen.controls-idle .page-buttons{opacity:0}
+@media(max-width:600px){.page-buttons .button{width:56px;height:56px;min-width:56px}}

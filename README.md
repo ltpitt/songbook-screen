@@ -262,14 +262,23 @@ used offline.
    note, and the diagram says so. A chord the library does not know, such as
    `C7sus2`, has no diagram. **Left-handed** under **Chord diagrams** in
    Settings mirrors every diagram, putting the lowest string on the right.
-4. Start or pause automatic scrolling. Set **Scroll the song in** to roughly
+4. **Page buttons.** Turn on **Page buttons** under **Reading** in Settings
+   to get ▼ and ▲ in the bottom corner of the song, on the strumming-hand
+   side (the left when **Left-handed** is on). Each turns one screen, keeping
+   the last two lines in view, and the page slides so your eye can follow. In
+   a setlist, ▼ at the end of a song goes on to the next one and ▲ at the
+   start goes back. Page Down and Page Up do the same, with or without the
+   buttons. In full screen the buttons fade with the other controls; on a
+   touch screen the first tap brings them back. While the song scrolls by
+   itself, a page turn jumps ahead and scrolling carries on from there.
+5. Start or pause automatic scrolling. Set **Scroll the song in** to roughly
    the song's length (−/+ step by 15 seconds, hold to repeat); the page then
    scrolls top to bottom in exactly that time, on any device at any text
    size, and each song remembers its own setting. With the reading
    area focused, Space starts or pauses scrolling and R resets it.
    While a song is open, the app asks the browser to keep the screen on.
    This works in browsers that support it, over HTTPS or on localhost.
-5. Use the metronome button in the reading controls (it shows the song's
+6. Use the metronome button in the reading controls (it shows the song's
    tempo) to open the metronome. Set the BPM with −/+ (hold to repeat),
    type it, or tap **Tap** along with the song. Pick 4/4, 3/4 or 6/8 (in 6/8
    the BPM counts dotted quarters, clicked as three eighths). The first beat
@@ -329,9 +338,11 @@ in its setlists.
 supports it. If full screen is unavailable, the reader still opens normally.
 Picking a song opens it without requesting full screen. The reader has **‹ ›**
 buttons and shows the position and next song ("2 / 12 · Next: Wonderwall"). The
-arrow keys or Page Up/Page Down move between songs too, so a Bluetooth page-turner
-pedal works hands-free. Changing songs pauses scrolling; start the next one
-when you're ready. **‹ Setlist** or Escape takes you back to the list.
+← → arrow keys move between songs too. Page Down and Page Up, which most
+Bluetooth page-turner pedals send, first turn the page within a song that
+scrolls, then move to the next or previous song, so a pedal works hands-free.
+Changing songs pauses scrolling; start the next one when you're ready.
+**‹ Setlist** or Escape takes you back to the list.
 
 PDF import extracts text, not the original page layout. Chord placement,
 columns, graphics and reading order may need manual correction. PDFs containing
