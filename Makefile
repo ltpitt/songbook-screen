@@ -13,10 +13,11 @@ install: ## Install dependencies
 	npm ci
 
 start: stop ## Start (or restart) the server in the background
-	@HOST=$(HOST) nohup node server.mjs > $(LOG) 2>&1 & \
-	for i in 1 2 3 4 5 6 7 8 9 10; do \
+	@HOST=$(HOST) nohup node server.mjs > $(LOG) 2>&1 & pid=$$!; \
+	for i in $$(seq 50); do \
 	  sleep 0.3; \
 	  curl -sf $(URL)api/status > /dev/null && { grep "http://" $(LOG); echo "(logs: make logs)"; exit 0; }; \
+	  kill -0 $$pid 2>/dev/null || break; \
 	done; \
 	echo "The server did not start; recent log:"; tail -20 $(LOG); exit 1
 
