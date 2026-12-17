@@ -1,9 +1,8 @@
 import { createHash } from "node:crypto";
-import { execFileSync } from "node:child_process";
 import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { PUBLIC_FILES } from "./server.mjs";
+import { PUBLIC_FILES, appVersion, withVersion } from "./server.mjs";
 
 const ROOT = new URL("./", import.meta.url);
 const DIST = new URL("dist/", ROOT);
@@ -17,15 +16,13 @@ export async function buildPages(destination) {
     await mkdir(new URL("./", target), { recursive: true });
     await cp(new URL(path, ROOT), target, { recursive: true });
   }
+  const identity = await appVersion(fileURLToPath(ROOT));
+  if (!identity) throw new Error("The Pages build names its version with Git, which found no repository here.");
   const index = new URL("index.html", destination);
-  await writeFile(index, (await readFile(index, "utf8"))
-    .replace('<html lang="en">', '<html lang="en" data-hosting="static">'));
+  await writeFile(index, withVersion((await readFile(index, "utf8"))
+    .replace('<html lang="en"', '<html lang="en" data-hosting="static"'), identity.version));
   await writeFile(new URL(".nojekyll", destination), "");
-  const git = (...args) => execFileSync("git", args, { cwd: ROOT, encoding: "utf8" }).trim();
-  await writeFile(new URL("version.json", destination), JSON.stringify({
-    version: git("describe", "--tags", "--match", "v[0-9]*", "--always"),
-    commit: git("rev-parse", "HEAD"),
-  }, null, 2) + "\n");
+  await writeFile(new URL("version.json", destination), JSON.stringify(identity, null, 2) + "\n");
 
   const hash = createHash("sha256");
   async function hashDirectory(directory) {

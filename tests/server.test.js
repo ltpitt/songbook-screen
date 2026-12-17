@@ -3,7 +3,7 @@ import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { agreedBpm, bpmQuery, createSongbookServer, parseSongBpm, parseUgpdfLine } from "../server.mjs";
+import { agreedBpm, appVersion, bpmQuery, createSongbookServer, parseSongBpm, parseUgpdfLine } from "../server.mjs";
 
 let directory, server, base, pdfServer, pdfBase;
 
@@ -242,4 +242,21 @@ test("genre lookup prefers the artist's MusicBrainz genre, falls back to Deezer 
   assert.deepEqual(await (await fetch(query)).json(), { genre: "Alternative" });
   mode = "offline";
   assert.equal((await fetch(query)).status, 502);
+});
+
+test("the app's page names the version of the files being served", async () => {
+  const repository = new URL("..", import.meta.url).pathname.replace(/\/$/, "");
+  const { version } = await appVersion(repository);
+  assert.match(version, /^(v\d+\.\d+\.\d+(-\d+-g[0-9a-f]+)?|[0-9a-f]{7,})(-dirty)?$/);
+  const app = createSongbookServer({ root: repository, ugpdf: "ugpdf-not-installed" });
+  await new Promise(resolve => app.listen(0, "127.0.0.1", resolve));
+  try {
+    const page = await (await fetch(`http://127.0.0.1:${app.address().port}/`)).text();
+    assert.ok(page.includes(`<html lang="en" data-version="${version}">`));
+  } finally {
+    app.close();
+  }
+  // A folder that is not under Git has no version, and its page is served as it is.
+  assert.equal(await appVersion(directory), null);
+  assert.equal(await (await fetch(`${base}/`)).text(), "home");
 });

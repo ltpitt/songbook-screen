@@ -70,6 +70,9 @@ test("Pages bundle serves every precached asset under the project subdirectory",
   for (const name of deployedFonts) assert.ok(urls.includes(scope + "node_modules/pdfjs-dist/standard_fonts/" + name), name);
   const index = await readFile(new URL("index.html", output), "utf8");
   assert.match(index, /data-hosting="static"/);
+  // The page names the same version as version.json, so the app knows which one it runs.
+  const { version } = JSON.parse(await readFile(new URL("version.json", output), "utf8"));
+  assert.ok(index.includes(`data-version="${version}"`));
   assert.match(index, /rel="apple-touch-icon" href="icons\/icon-192.png"/);
   const manifest = JSON.parse(await readFile(new URL("manifest.webmanifest", output)));
   assert.equal(new URL(manifest.start_url, scope).href, scope);

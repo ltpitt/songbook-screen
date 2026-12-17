@@ -52,6 +52,14 @@ takes it over once downloaded, and that copy reloads by itself when no song
 is open. Locally saved data is not cleared. Updates require a connection;
 while offline the last cached version keeps working.
 
+After an update the app says which version it now runs, as in "Updated to
+version 1.0.0+3 (abc1234)". The bottom of **Settings** always shows the
+version, and on a computer so does the footer. A release reads as its number,
+such as `1.0.0`; a build after it adds how many changes follow the release
+and which commit it is. "edited" marks a local copy with changes that are not
+committed. The local server and the Pages build both take the version from
+Git.
+
 ## GitHub Pages deployment and releases
 
 One-time repository setup:

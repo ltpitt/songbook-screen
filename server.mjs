@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -25,6 +25,23 @@ const MIME = {
   ".png": "image/png", ".svg": "image/svg+xml", ".pfb": "application/octet-stream", ".ttf": "font/ttf",
   ".bcmap": "application/octet-stream", ".wasm": "application/wasm", ".woff2": "font/woff2",
 };
+
+// The version of the app in `root` as Git describes it: the latest release tag, how many
+// commits follow it and the last commit, as in "v1.0.0-2-g7e978e9", with "-dirty" when
+// files have changed since. null when the folder is not under Git.
+export async function appVersion(root) {
+  const git = (...args) => new Promise((done, fail) =>
+    execFile("git", args, { cwd: root, encoding: "utf8" }, (error, output) => error ? fail(error) : done(output.trim())));
+  try {
+    const [version, commit] = await Promise.all([git("describe", "--tags", "--match", "v[0-9]*", "--always", "--dirty"), git("rev-parse", "HEAD")]);
+    return { version, commit };
+  } catch {
+    return null;
+  }
+}
+
+// Names the version on the page's <html> element, where the app reads it.
+export const withVersion = (html, version) => html.replace('<html lang="en"', `<html lang="en" data-version="${version.replace(/[^\w.+-]/g, "")}"`);
 
 export function parseDownloadRequest(body) {
   const query = typeof body?.query === "string" ? body.query.trim() : "";
@@ -379,7 +396,9 @@ export function createSongbookServer({ root = fileURLToPath(new URL(".", import.
     }
     try {
       if (!(await stat(file)).isFile()) throw new Error("not a file");
-      const body = await readFile(file);
+      let body = await readFile(file);
+      const version = file === resolve(root, "index.html") && (await appVersion(root))?.version;
+      if (version) body = withVersion(body.toString("utf8"), version);
       res.writeHead(200, { "Content-Type": MIME[extname(file).toLowerCase()] || "application/octet-stream", "Cache-Control": "no-cache" });
       res.end(req.method === "HEAD" ? undefined : body);
     } catch {

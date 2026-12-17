@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { formatVersion } from "../../app.js";
 import { library, open, storedTitles } from "./helpers.js";
 
 test.describe("on a device set to dark", () => {
@@ -53,4 +54,26 @@ test("a nearly full library is flagged on the settings button and explained in S
 
   await page.getByRole("button", { name: "Open settings" }).click();
   await expect(page.locator("#storage-status")).toHaveText(/^Your library fills (8|9)\d% of the space this browser allows\. Once it is full, changes can no longer be saved\./);
+});
+
+test("after an update the app says which version it now runs, and Settings shows it", async ({ page }) => {
+  await open(page, "", library(), { "songbook-screen/version": "v0.9.0" });
+  const version = await page.evaluate(() => document.documentElement.dataset.version);
+  await expect(page.locator("#message")).toHaveText(`Updated to version ${formatVersion(version)}.`);
+  expect(await page.evaluate(() => localStorage.getItem("songbook-screen/version"))).toBe(version);
+
+  // The same version again says nothing.
+  await page.reload();
+  await expect(page.locator("#offline-status")).not.toHaveText("Checking offline support…");
+  await expect(page.locator("#message")).toBeEmpty();
+  await page.getByRole("button", { name: "Open settings" }).click();
+  await expect(page.locator("#app-version")).toHaveText(`Songbook Screen ${formatVersion(version)}`);
+});
+
+test("a first visit records the version without announcing it", async ({ page }) => {
+  await open(page);
+  await expect(page.locator("#offline-status")).not.toHaveText("Checking offline support…");
+  await expect(page.locator("#message")).toBeEmpty();
+  expect(await page.evaluate(() => localStorage.getItem("songbook-screen/version"))).toBe(
+    await page.evaluate(() => document.documentElement.dataset.version));
 });

@@ -239,3 +239,5 @@ body.in-setlist.view-reader:not(.is-fullscreen) main{padding-bottom:calc(204px +
 .tuner-dialog #tuner-help{margin:10px 0 0;font-size:12px}
 #tuner-help:empty{display:none}
 @media(max-width:480px){.view-reader .brand div{display:none}}
+.app-version{max-width:640px;margin:32px 0 0;padding-top:16px;border-top:1px solid var(--tone-93);font-size:11px;color:var(--tone-62)}
+.footer-version{letter-spacing:.04em}

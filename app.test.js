@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chooseLayout, splitColumns, scrollPosition, parseSongFile, wrapSong, wrapChordPair, wrapLine, expandTabs, isTabLine, buildBackup, parseBackup, loadBackupUrl, mergeBackup, clickInterval, clickAccent, tapTempo, byName, parseSongLength, setlistLengthSummary, songMeta, resolveEditRoute, decodeRouteId, backupConflicts, transposeChord, transposeLine, transposeSong, songKey, capoFret, chordsInLine } from "./app.js";
+import { chooseLayout, splitColumns, scrollPosition, parseSongFile, wrapSong, wrapChordPair, wrapLine, expandTabs, isTabLine, buildBackup, parseBackup, loadBackupUrl, mergeBackup, clickInterval, clickAccent, tapTempo, byName, parseSongLength, setlistLengthSummary, songMeta, resolveEditRoute, decodeRouteId, backupConflicts, transposeChord, transposeLine, transposeSong, songKey, capoFret, chordsInLine, formatVersion } from "./app.js";
 
 test("fitting chooses the largest readable size and keeps columns in reading order", () => {
   const lines = ["A", "", "  B", "C", "D", "E"];
@@ -397,4 +397,15 @@ test("the chords of a line are found where they are written, past labels, marks 
   // The D in the words after the last bar line is left alone.
   assert.deepEqual(chordsInLine("Outro: |G  A  |D  | fade out on D").map(chord => chord.name), ["G", "A", "D"]);
   assert.deepEqual(chordsInLine("A song about C and G"), []);
+});
+
+test("a version reads as its release, then how many changes follow it and which commit it is", () => {
+  assert.equal(formatVersion("v1.0.0"), "1.0.0");
+  assert.equal(formatVersion("v1.0.0-2-g7e978e9"), "1.0.0+2 (7e978e9)");
+  assert.equal(formatVersion("v1.0.0-2-g7e978e9-dirty"), "1.0.0+2 (7e978e9, edited)");
+  assert.equal(formatVersion("v1.0.0-dirty"), "1.0.0 (edited)");
+  // Before the first release there is only the commit.
+  assert.equal(formatVersion("7e978e9"), "7e978e9");
+  assert.equal(formatVersion("7e978e9-dirty"), "7e978e9 (edited)");
+  assert.equal(formatVersion(""), "");
 });

@@ -183,6 +183,17 @@ export function capoFret(steps) {
   return fret >= 1 && fret <= 7 ? fret : null;
 }
 
+// A version as Git describes it, for people: "v1.0.0" reads "1.0.0", and a build after a
+// release "1.0.0+2 (7e978e9)", two commits on. "edited" marks files changed since.
+export function formatVersion(version = "") {
+  const release = /^v(\d+\.\d+\.\d+)(?:-(\d+)-g([0-9a-f]+))?(-dirty)?$/.exec(version);
+  const commit = /^([0-9a-f]{7,})(-dirty)?$/.exec(version);
+  if (!release && !commit) return version;
+  const [name, notes] = release ? [release[1] + (release[2] ? `+${release[2]}` : ""), [release[3], release[4] && "edited"]] : [commit[1], [commit[2] && "edited"]];
+  const detail = notes.filter(Boolean).join(", ");
+  return detail ? `${name} (${detail})` : name;
+}
+
 // Display-time wrapping: chord/lyric pairs break together, guitar tab lines
 // are never wrapped, everything else word-wraps. The stored text is untouched.
 export function wrapSong(lines, maxChars) {
@@ -2559,6 +2570,20 @@ if (typeof document !== "undefined") {
     capacity = Number(localStorage.getItem(CAPACITY_KEY)) || 0;
   } catch {}
   restore(); updateTempoControls(); renderLibrary(); route();
+  // The page names the version it belongs to, so this is always the one running, online or
+  // not. The device remembers the last version it ran, to say when that has changed.
+  const VERSION_KEY = "songbook-screen/version", version = document.documentElement.dataset.version || "";
+  if (version) {
+    $("app-version").textContent = `Songbook Screen ${formatVersion(version)}`;
+    $("app-version").hidden = false;
+    $("footer-version").textContent = ` · ${formatVersion(version)}`;
+    let seen = null;
+    try {
+      seen = localStorage.getItem(VERSION_KEY);
+      localStorage.setItem(VERSION_KEY, version);
+    } catch {}
+    if (seen && seen !== version) notify(`Updated to version ${formatVersion(version)}.`);
+  }
   // Measuring writes a few megabytes, so it waits until the app has settled.
   if (!capacity) setTimeout(measureCapacity, 3000);
   // Ask the browser to protect this origin's storage from eviction.
