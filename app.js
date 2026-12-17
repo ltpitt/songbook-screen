@@ -1569,7 +1569,9 @@ if (typeof document !== "undefined") {
         const value = await fetchDetail(detail, title.value, request.signal);
         if (detail.manual !== request) return;
         if (value === null) {
-          detail.status.textContent = detail === details.bpm ? "No clear match. Try the metronome’s list." : "Not found. Enter it by hand.";
+          detail.status.textContent = detail === details.bpm
+            ? "Not found online. Type it here, or open the song and use the metronome’s Tap or Find BPM online list."
+            : "Not found online. Type it here.";
         } else {
           detail.fill(value);
           persist();
