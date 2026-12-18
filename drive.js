@@ -35,7 +35,10 @@ export function requestToken(clientId, { again = false } = {}) {
       scope: SCOPE,
       callback: response => {
         if (response.error || !response.access_token) fail(new DriveError("Google did not allow access to Drive."));
-        else done({ value: response.access_token, expiresAt: Date.now() + Number(response.expires_in || 3600) * 1000 });
+        // Google lets people untick the Drive box on its consent screen.
+        else if (response.scope && !response.scope.split(" ").includes(SCOPE)) {
+          fail(new DriveError("Google did not give the app access to its Drive file. Connect again and tick the Drive box."));
+        } else done({ value: response.access_token, expiresAt: Date.now() + Number(response.expires_in || 3600) * 1000 });
       },
       error_callback: () => fail(new DriveError("Google sign-in was closed before it finished.")),
     });
@@ -52,8 +55,22 @@ async function call(token, url, options = {}) {
     throw new DriveError("Google Drive could not be reached. Check your connection.");
   }
   if (response.status === 401) throw new DriveError("Google needs you to confirm again.", 401);
-  if (!response.ok) throw new DriveError(`Google Drive answered with an error (${response.status}).`, response.status);
+  if (!response.ok) throw new DriveError(await refusal(response), response.status);
   return response;
+}
+
+// What Google says went wrong, in words that say what to do where it can.
+async function refusal(response) {
+  const { error } = await response.json().catch(() => ({}));
+  const reasons = [...(error?.errors ?? []), ...(error?.details ?? [])].map(item => item?.reason);
+  if (reasons.some(reason => ["accessNotConfigured", "SERVICE_DISABLED"].includes(reason))) {
+    return "The Google Drive API is not turned on in this app's Google Cloud project.";
+  }
+  if (reasons.some(reason => ["insufficientPermissions", "ACCESS_TOKEN_SCOPE_INSUFFICIENT"].includes(reason))) {
+    return "Google did not give the app access to its Drive file. Disconnect this device, connect again, and tick the Drive box.";
+  }
+  const detail = typeof error?.message === "string" ? ` ${error.message.slice(0, 200)}` : "";
+  return `Google Drive answered with an error (${response.status}).${detail}`;
 }
 
 // The library file this app made, the most recently changed one if there are several.

@@ -125,6 +125,16 @@ test("a file in Drive that is not a library is left alone", async ({ browser }) 
   expect(await titles(page)).toEqual(["Alpha Song", "Beta Song"]);
 });
 
+test("when Drive refuses, Settings says Google's reason", async ({ browser }) => {
+  const page = await device(browser, { files: new Map() }, library());
+  await page.route("https://www.googleapis.com/**", route => route.fulfill({
+    status: 403, headers: { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Authorization, Content-Type" }, contentType: "application/json",
+    body: JSON.stringify({ error: { code: 403, message: "Google Drive API has not been used in project 1 before or it is disabled.", errors: [{ reason: "accessNotConfigured" }] } }),
+  }));
+  await page.getByRole("button", { name: "Connect Google Drive" }).click();
+  await expect(page.locator("#sync-status")).toHaveText("Sync failed. The Google Drive API is not turned on in this app's Google Cloud project. Your songs are safe on this device.");
+});
+
 test("without a Google client ID, Settings says sync is not set up", async ({ page }) => {
   await withClientId(page, "");
   await open(page, "#/settings");
