@@ -2827,7 +2827,16 @@ if (typeof document !== "undefined") {
   }
   $("sync-connect").addEventListener("click", () => void syncByTap(true));
   $("sync-now").addEventListener("click", () => void syncByTap());
-  $("sync-button").addEventListener("click", () => void syncByTap());
+  // In the library there is no status line, so a press spins for at least one turn, then says how it went.
+  $("sync-button").addEventListener("click", async () => {
+    const button = $("sync-button");
+    button.classList.add("is-pressed");
+    await Promise.all([syncByTap(), new Promise(done => setTimeout(done, 1000))]);
+    button.classList.remove("is-pressed");
+    if (syncProblem) notify(`Sync failed. ${syncProblem}`, true);
+    else if (syncWaiting) notify("Google needs you to confirm again: press Sync.", true);
+    else if (syncState?.syncedAt) notify("Synced with Google Drive.");
+  });
   // Only this device forgets the connection. Removing the app's access for every device is
   // done in the Google Account, under third-party access.
   $("sync-disconnect").addEventListener("click", () => {

@@ -74,6 +74,7 @@ test("two devices end up with the same library, without doubling the songs they 
   // The phone takes in Gamma with a press on Sync in the library.
   await phone.goto("./#/");
   await phone.getByRole("button", { name: "Sync with Google Drive" }).click();
+  await expect(phone.locator("#message")).toHaveText("Synced with Google Drive.");
   await expect.poll(() => titles(phone)).toEqual(["Alpha", "Beta", "Gamma"]);
   await expect(phone.locator("#library-list li")).toHaveCount(3);
 
@@ -133,6 +134,10 @@ test("when Drive refuses, Settings says Google's reason", async ({ browser }) =>
   }));
   await page.getByRole("button", { name: "Connect Google Drive" }).click();
   await expect(page.locator("#sync-status")).toHaveText("Sync failed. The Google Drive API is not turned on in this app's Google Cloud project. Your songs are safe on this device.");
+  // A press on Sync in the library says so too.
+  await page.goto("./#/");
+  await page.getByRole("button", { name: "Sync with Google Drive" }).click();
+  await expect(page.locator("#message")).toHaveText("Sync failed. The Google Drive API is not turned on in this app's Google Cloud project.");
 });
 
 test("without a Google client ID, Settings says sync is not set up", async ({ page }) => {

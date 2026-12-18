@@ -249,4 +249,4 @@ body.in-setlist.view-reader:not(.is-fullscreen) main{padding-bottom:calc(204px +
 .is-fullscreen.controls-idle .page-buttons{opacity:0}
 @media(max-width:600px){.page-buttons .button{width:56px;height:56px;min-width:56px}}
 .sync-button{position:relative}
-@media(prefers-reduced-motion:no-preference){.sync-button.is-syncing svg{animation:progress-spin 1s linear infinite}}
+@media(prefers-reduced-motion:no-preference){.sync-button:is(.is-syncing,.is-pressed) svg{animation:progress-spin 1s linear infinite}}
