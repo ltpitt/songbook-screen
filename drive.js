@@ -69,6 +69,9 @@ async function refusal(response) {
   if (reasons.some(reason => ["insufficientPermissions", "ACCESS_TOKEN_SCOPE_INSUFFICIENT"].includes(reason))) {
     return "Google did not give the app access to its Drive file. Disconnect this device, connect again, and tick the Drive box.";
   }
+  if (reasons.includes("storageQuotaExceeded")) {
+    return "Your Google storage is full, so Drive won't save the library. Free up some space in Drive, Gmail or Photos, then press Sync.";
+  }
   const detail = typeof error?.message === "string" ? ` ${error.message.slice(0, 200)}` : "";
   return `Google Drive answered with an error (${response.status}).${detail}`;
 }
