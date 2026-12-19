@@ -172,9 +172,10 @@
               <div class="song-detail">
                 <label for="song-length">Length</label>
                 <div class="song-detail-controls">
-                  <input id="song-length" type="text" placeholder="4:18" autocomplete="off" aria-describedby="song-length-status">
+                  <input id="song-length" type="text" placeholder="4:18" autocomplete="off" aria-describedby="song-length-hint song-length-status">
                   <button id="song-length-find" class="button secondary" type="button" aria-label="Find song length online" hidden>Find</button>
                 </div>
+                <p id="song-length-hint" class="muted small">Sets the default scroll time; existing adjustments are kept.</p>
                 <p id="song-length-status" class="muted small" role="status"></p>
               </div>
               <div class="song-detail">

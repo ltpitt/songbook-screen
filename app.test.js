@@ -1,6 +1,26 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chooseLayout, splitColumns, scrollPosition, parseSongFile, wrapSong, wrapChordPair, wrapLine, expandTabs, isTabLine, buildBackup, parseBackup, loadBackupUrl, mergeBackup, clickInterval, clickAccent, tapTempo, byName, parseSongLength, setlistLengthSummary, songMeta, resolveEditRoute, decodeRouteId, backupConflicts, transposeChord, transposeLine, transposeSong, songKey, capoFret, chordsInLine, formatVersion } from "./app.js";
+import { chooseLayout, splitColumns, scrollPosition, scrollDuration, parseSongFile, wrapSong, wrapChordPair, wrapLine, expandTabs, isTabLine, buildBackup, parseBackup, loadBackupUrl, mergeBackup, clickInterval, clickAccent, tapTempo, byName, parseSongLength, setlistLengthSummary, songMeta, resolveEditRoute, decodeRouteId, backupConflicts, transposeChord, transposeLine, transposeSong, songKey, capoFret, chordsInLine, formatVersion } from "./app.js";
+import { parseSyncFile, syncFile } from "./sync.js";
+
+test("scroll time follows the song length unless a saved time overrides it", () => {
+  assert.equal(scrollDuration({}), 180);
+  assert.equal(scrollDuration({ lengthSeconds: 258 }), 258);
+  assert.equal(scrollDuration({ lengthSeconds: 1 }), 30);
+  assert.equal(scrollDuration({ lengthSeconds: 59_999 }), 1200);
+  assert.equal(scrollDuration({ lengthSeconds: 0 }), 180);
+  assert.equal(scrollDuration({ lengthSeconds: 258, duration: 180 }), 180);
+  assert.equal(scrollDuration({ lengthSeconds: 258, duration: 1201 }), 258);
+
+  const songs = [
+    { id: "a", title: "Automatic", content: "A", lengthSeconds: 258 },
+    { id: "b", title: "Manual", content: "B", lengthSeconds: 258, duration: 180 },
+  ];
+  const backup = parseBackup(JSON.stringify(buildBackup(songs, { minFont: 16 })));
+  assert.deepEqual(backup.songs.map(song => [song.duration, scrollDuration(song)]), [[undefined, 258], [180, 180]]);
+  const synced = parseSyncFile(syncFile({ songs, setlists: [], deleted: {} }));
+  assert.deepEqual(synced.songs.map(song => [song.duration, scrollDuration(song)]), [[undefined, 258], [180, 180]]);
+});
 
 test("fitting chooses the largest readable size and keeps columns in reading order", () => {
   const lines = ["A", "", "  B", "C", "D", "E"];

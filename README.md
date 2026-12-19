@@ -159,8 +159,7 @@ The song editor has optional **Song details**: **Length** (such as `4:18`),
 library** or **Save changes**. BPM is also the metronome tempo; changing it
 directly in the reader still saves immediately. All three travel in backups.
 Setlists show estimated music time for songs with a length and count any
-entries without one. The estimate
-excludes breaks, tuning and talking, and length is separate from scroll time.
+entries without one. The estimate excludes breaks, tuning and talking.
 
 When the app is served by `npm start` and
 [ugpdf](https://github.com/ltpitt/ultimateguitar-tab-to-pdf) is installed, the
@@ -271,9 +270,12 @@ used offline.
    buttons. In full screen the buttons fade with the other controls; on a
    touch screen the first tap brings them back. While the song scrolls by
    itself, a page turn jumps ahead and scrolling carries on from there.
-5. Start or pause automatic scrolling. Set **Scroll the song in** to roughly
-   the song's length (−/+ step by 15 seconds, hold to repeat); the page then
-   scrolls top to bottom in exactly that time, on any device at any text
+5. Start or pause automatic scrolling. **Scroll the song in** initially follows
+   the saved song length, or uses 3:00 when no length is available. It follows
+   later length changes until you adjust it with −/+; saved scroll times,
+   including those from older versions, remain unchanged. Scroll times are
+   limited to 0:30–20:00. Adjustments step by 15 seconds (hold to repeat);
+   the page then scrolls top to bottom in exactly that time, on any device at any text
    size, and each song remembers its own setting. With the reading
    area focused, Space starts or pauses scrolling and R resets it.
    While a song is open, the app asks the browser to keep the screen on.

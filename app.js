@@ -305,9 +305,15 @@ export function tapTempo(times) {
 }
 
 const isSongLength = value => Number.isSafeInteger(value) && value > 0 && value <= 59_999;
+const isScrollDuration = value => Number(value) >= 30 && Number(value) <= 1200;
 const isMinFont = value => Number.isInteger(value) && value >= 12 && value <= 28;
 const formatSongLength = value => `${Math.floor(value / 60)}:${String(value % 60).padStart(2, "0")}`;
 const isGenre = value => typeof value === "string" && value.length > 0 && value.length <= 60 && value.trim() === value;
+
+export function scrollDuration(song) {
+  if (isScrollDuration(song?.duration)) return Number(song.duration);
+  return isSongLength(song?.lengthSeconds) ? Math.min(1200, Math.max(30, song.lengthSeconds)) : 180;
+}
 
 export function songMeta(song) {
   return [
@@ -361,7 +367,7 @@ export function resolveEditRoute(hash, songs, setlists) {
 
 function songSettings(song) {
   const settings = {};
-  if (Number(song.duration) >= 30 && Number(song.duration) <= 1200) settings.duration = Number(song.duration);
+  if (isScrollDuration(song.duration)) settings.duration = Number(song.duration);
   if (isTranspose(song.transpose) && song.transpose) settings.transpose = song.transpose;
   if (isMinFont(song.minFont)) settings.minFont = song.minFont;
   if (isBpm(song.bpm)) settings.bpm = Number(song.bpm);
@@ -512,7 +518,11 @@ if (typeof document !== "undefined") {
   const lengthInput = $("song-length"), genreInput = $("song-genre"), bpmField = $("song-bpm");
   const details = {
     length: { input: lengthInput, api: "song-length", reply: "lengthSeconds", field: "lengthSeconds", name: "length", valid: isSongLength,
-      fill: value => { lengthInput.value = formatSongLength(value); } },
+      fill: value => {
+        lengthInput.value = formatSongLength(value);
+        const song = activeSong();
+        if (song?.lengthSeconds === value) { duration = scrollDuration(song); scheduleRender(); }
+      } },
     genre: { input: genreInput, api: "genre", reply: "genre", field: "genre", name: "genre", valid: isGenre,
       fill: value => { genreInput.value = value; } },
     bpm: { input: bpmField, api: "bpm", reply: "suggested", field: "bpm", name: "BPM", valid: isBpm,
@@ -574,7 +584,9 @@ if (typeof document !== "undefined") {
   }
 
   function setDuration(value) {
-    duration = Math.min(1200, Math.max(30, Math.round(value / 15) * 15));
+    const next = Math.min(1200, Math.max(30, Math.round(value)));
+    if (next === duration) return;
+    duration = next;
     const song = songs.find(entry => entry.id === currentId);
     if (song) song.duration = duration;
     $("duration-value").textContent = formatDuration(duration);
@@ -670,7 +682,7 @@ if (typeof document !== "undefined") {
     currentId = song.id; title.value = song.title; content.value = song.content;
     minFont.value = isMinFont(song.minFont) ? song.minFont : defaultMinFont;
     resetDetails(song);
-    duration = Number(song.duration) >= 30 && Number(song.duration) <= 1200 ? Number(song.duration) : 180;
+    duration = scrollDuration(song);
     transpose = isTranspose(song.transpose) ? song.transpose : 0;
     bpm = isBpm(song.bpm) ? Number(song.bpm) : null;
     meter = isMeter(song.meter) ? song.meter : "4/4";
@@ -841,9 +853,9 @@ if (typeof document !== "undefined") {
         title.value = draft.title;
         content.value = draft.content;
         currentId = songs.some(song => song.id === draft.id) ? draft.id : null;
-        if (Number(draft.duration) >= 30 && Number(draft.duration) <= 1200) duration = Number(draft.duration);
         if (isTranspose(draft.transpose)) transpose = draft.transpose;
         const currentSong = songs.find(song => song.id === currentId) || draft;
+        duration = currentId ? scrollDuration(currentSong) : 180;
         const draftHasTempo = isMeter(draft.meter) && (draft.bpm === null || isBpm(draft.bpm));
         const tempo = draftHasTempo ? draft : currentSong;
         lengthInput.value = typeof draft.lengthText === "string" ? draft.lengthText
@@ -1376,7 +1388,8 @@ if (typeof document !== "undefined") {
     lengthInput.value = lengthSeconds === null ? "" : formatSongLength(lengthSeconds);
     genreInput.value = genreInput.value.trim();
     const changes = {
-      title: title.value, content: content.value, duration, transpose: transpose || undefined,
+      title: title.value, content: content.value,
+      duration: isScrollDuration(song.duration) ? Number(song.duration) : undefined, transpose: transpose || undefined,
       lengthSeconds: lengthSeconds ?? undefined, genre: genreInput.value || undefined,
       bpm: bpm ?? undefined, meter: meter === "4/4" ? undefined : meter,
     };
@@ -1386,6 +1399,7 @@ if (typeof document !== "undefined") {
     Object.assign(song, changes);
     if (!existing) songs.unshift(song);
     currentId = song.id;
+    duration = scrollDuration(song);
     downloadedDraft = null;
     resetDetails(song);
     renderLibrary();
